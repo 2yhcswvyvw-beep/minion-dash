@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Миньон Дэш 2.2</title>
+<title>Minion Dash</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@800&display=swap" rel="stylesheet">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; overflow: hidden; background: #12122a; font-family: 'Segoe UI', Arial, sans-serif; }
@@ -17,7 +18,20 @@
 
   #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,8,25,0.85); z-index: 20; text-align: center; padding: 20px; backdrop-filter: blur(4px); }
   #overlay.hidden { display: none; }
-  #overlay h1 { color: #ffd93d; font-size: 34px; margin-bottom: 6px; text-shadow: 0 3px 0 #b8860b, 0 0 20px rgba(255,217,61,0.4); }
+  .game-title {
+    font-family: 'Rubik', 'Segoe UI', Arial, sans-serif;
+    font-size: 46px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    background: linear-gradient(180deg, #fff6b0 0%, #ffd93d 45%, #e6a800 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 4px 0 #8a5a00) drop-shadow(0 0 18px rgba(255,217,61,0.55));
+    margin-bottom: 10px;
+    line-height: 1.1;
+  }
   #overlay p { color: #ddd; font-size: 14px; margin-bottom: 14px; line-height: 1.5; max-width: 340px; }
   .btn { background: linear-gradient(180deg,#ffe066,#ffd93d); color: #1a1a2e; border: none; padding: 13px 30px; border-radius: 28px; font-size: 18px; font-weight: 800; cursor: pointer; box-shadow: 0 5px 0 #b8860b, 0 8px 16px rgba(0,0,0,0.4); transition: transform 0.1s; margin: 5px; }
   .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #b8860b; }
@@ -60,7 +74,6 @@
   .stats-table .ban { text-align: right; color: #ffe066; }
   .stats-status { color: #aaa; font-size: 12px; margin-bottom: 10px; text-align:center; }
 
-  /* Анимация открытия кейса */
   .chest-overlay { position: absolute; inset: 0; background: rgba(8,8,25,0.94); z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; backdrop-filter: blur(6px); }
   .chest-overlay.hidden { display: none; }
   .chest-stage { position: relative; width: 220px; height: 260px; display: flex; align-items: center; justify-content: center; }
@@ -141,7 +154,6 @@
 </div>
 
 <script>
-// ---------- КОНСТАНТЫ ----------
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 let W, H;
@@ -151,7 +163,18 @@ window.addEventListener('resize', resize); resize();
 const LANES = 3;
 const laneX = () => [W*0.25, W*0.5, W*0.75];
 
-// ---------- ОБЩАЯ СТАТИСТИКА (jsonblob) ----------
+// ---------- УНИКАЛЬНАЯ СЕССИЯ ----------
+function getOrCreateDeviceId() {
+  let id = localStorage.getItem('minionDashDeviceId');
+  if (!id) {
+    id = (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+    localStorage.setItem('minionDashDeviceId', id);
+  }
+  return id;
+}
+const DEVICE_ID = getOrCreateDeviceId();
+
+// ---------- ОБЩАЯ СТАТИСТИКА ----------
 const STATS_URL = 'https://jsonblob.com/api/jsonBlob/1100000000000000000';
 const STATS_TIMEOUT = 4000;
 
@@ -164,16 +187,14 @@ async function fetchGlobalStats() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     return Array.isArray(data) ? data : [];
-  } catch (e) {
-    clearTimeout(timer);
-    return null;
-  }
+  } catch (e) { clearTimeout(timer); return null; }
 }
 
 async function submitScoreToGlobal(entry) {
   try {
     const list = await fetchGlobalStats();
-    const data = list || [];
+    let data = list || [];
+    data = data.filter(e => e.id !== entry.id);
     data.push(entry);
     data.sort((a, b) => b.score - a.score);
     const top = data.slice(0, 200);
@@ -186,18 +207,19 @@ async function submitScoreToGlobal(entry) {
       signal: controller.signal
     });
     clearTimeout(timer);
-  } catch (e) { /* тихо */ }
+  } catch (e) {}
 }
 
 function getLocalStats() {
-  try { return JSON.parse(localStorage.getItem('minionDashStats') || '[]'); }
+  try { return JSON.parse(localStorage.getItem('minionDashStatsV2') || '[]'); }
   catch (e) { return []; }
 }
 function saveLocalStat(entry) {
-  const list = getLocalStats();
+  let list = getLocalStats();
+  list = list.filter(e => e.id !== entry.id);
   list.push(entry);
   list.sort((a, b) => b.score - a.score);
-  localStorage.setItem('minionDashStats', JSON.stringify(list.slice(0, 50)));
+  localStorage.setItem('minionDashStatsV2', JSON.stringify(list.slice(0, 50)));
 }
 
 // ---------- СОСТОЯНИЕ ----------
@@ -205,7 +227,9 @@ let state = {
   running: false, over: false,
   score: 0, bananas: 0, golden: 0, lives: 3,
   speed: 6, distance: 0,
-  playerLane: 1, playerY: 0, vy: 0,
+  playerLane: 1,
+  playerX: W * 0.5,
+  playerY: 0, vy: 0,
   jumping: false, sliding: false, slideTimer: 0,
   invuln: 0, objects: [], particles: [],
   spawnTimer: 0, gruTimer: 0, gruSay: '', gruShow: 0,
@@ -281,7 +305,7 @@ function showStartScreen() {
   const ov = document.getElementById('overlay');
   ov.classList.remove('hidden');
   ov.innerHTML = `
-    <h1>🍌 Миньон Дэш 2.2</h1>
+    <div class="game-title">MINION DASH</div>
     <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по лаборатории, собирая бананы.</p>
     <div style="margin-bottom:8px; color:#aaa; font-size:13px;">Как тебя зовут?</div>
     <input type="text" id="nameInput" maxlength="16" placeholder="Введи имя" value="${state.playerName || ''}">
@@ -292,6 +316,7 @@ function showStartScreen() {
     </div>
     <p style="font-size:12px; color:#888; margin-top:14px;">Рекорд: ${state.best}</p>
     <p style="font-size:12px; color:#888;">Свайпы: влево/вправо — полоса, вверх — прыжок, вниз — подкат.</p>
+    <p style="font-size:11px; color:#666; margin-top:8px;">ID устройства: ${DEVICE_ID.slice(0,8)}…</p>
   `;
 }
 function submitName() {
@@ -307,6 +332,7 @@ function startGame() {
   state.running = true; state.over = false;
   state.score = 0; state.bananas = 0; state.golden = 0; state.lives = 3;
   state.speed = 6; state.distance = 0; state.playerLane = 1;
+  state.playerX = laneX()[1];
   state.playerY = 0; state.vy = 0; state.jumping = false;
   state.sliding = false; state.slideTimer = 0; state.invuln = 2;
   state.objects = []; state.particles = []; state.spawnTimer = 0.6;
@@ -333,6 +359,10 @@ function update(dt) {
   const move = state.speed * dt * 60;
   state.distance += move;
   state.score += dt * state.speed * 2;
+
+  // плавное движение по X
+  const targetX = laneX()[state.playerLane];
+  state.playerX += (targetX - state.playerX) * Math.min(1, dt * 12);
 
   if (state.jumping) {
     state.vy += 40 * dt;
@@ -364,7 +394,7 @@ function update(dt) {
     o.y += move;
     if (o.y > H + 100) { state.objects.splice(i, 1); continue; }
 
-    const px = laneX()[state.playerLane];
+    const px = state.playerX;
     const py = H - 150 + state.playerY;
     const pTop = py - (state.sliding ? 22 : 62);
     const pBottom = py + 6;
@@ -380,10 +410,8 @@ function update(dt) {
         continue;
       }
     } else if (o.type === 'obstacle') {
-      // Препятствие считается «пройденным», если уже ушло ниже игрока — тогда не бьёт
       if (o.passed) continue;
       if (o.y > H - 150 + 40) { o.passed = true; continue; }
-
       if (state.invuln <= 0 && Math.abs(laneX()[o.lane] - px) < 32) {
         const obstacleTop = o.y - o.height;
         const obstacleBottom = o.y;
@@ -404,7 +432,7 @@ function update(dt) {
 function hit() {
   if (state.invuln > 0 || state.over) return;
   state.lives--;
-  state.invuln = 2.5; // длинная неуязвимость
+  state.invuln = 2.5;
   state.speed = Math.max(5, state.speed - 1.5);
   updateHUD();
   if (state.lives <= 0) gameOver();
@@ -418,6 +446,7 @@ function gameOver() {
     localStorage.setItem('minionDashBest', state.best);
   }
   const entry = {
+    id: DEVICE_ID,
     name: state.playerName || 'Гость',
     score: finalScore,
     bananas: state.bananas,
@@ -429,7 +458,7 @@ function gameOver() {
   const ov = document.getElementById('overlay');
   ov.classList.remove('hidden');
   ov.innerHTML = `
-    <h1>💥 Попался!</h1>
+    <div class="game-title" style="font-size:34px;">GAME OVER</div>
     <p>Игрок: <b style="color:#ffd93d">${state.playerName || 'Гость'}</b><br>
     Очки: <b style="color:#ffd93d">${finalScore}</b><br>
     Бананов: ${state.bananas} · Золотых: ${state.golden}<br>
@@ -550,7 +579,7 @@ function render() {
   ctx.globalAlpha = 1;
 
   if (state.running || !state.over) {
-    const px = laneX()[state.playerLane];
+    const px = state.playerX;
     const py = H - 150 + state.playerY;
     if (state.invuln > 0 && Math.floor(state.invuln * 10) % 2 === 0) ctx.globalAlpha = 0.45;
     drawMinion(px, py, state.sliding, state.time);
@@ -560,26 +589,22 @@ function render() {
 
 function drawObstacle(o, x, y) {
   if (o.kind === 'low') {
-    // ящик с бананами (детальнее)
     ctx.fillStyle = '#8b5a2b';
     roundRect(x - 24, y - 44, 48, 44, 6); ctx.fill();
     ctx.fillStyle = '#a0703a'; ctx.fillRect(x - 24, y - 44, 48, 7);
     ctx.strokeStyle = '#6b4420'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x - 24, y - 22); ctx.lineTo(x + 24, y - 22); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x, y - 44); ctx.lineTo(x, y); ctx.stroke();
-    // бананы внутри
     drawBanana(x - 8, y - 30, 8, '#ffe066', '#d9a800');
     drawBanana(x + 8, y - 30, 8, '#ffe066', '#d9a800');
     ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x - 24, y - 44, 48, 3);
   } else if (o.kind === 'high') {
-    // труба с блеском
     ctx.fillStyle = '#6a6a9a';
     roundRect(x - 55, y - 78, 110, 18, 9); ctx.fill();
     ctx.fillStyle = '#9a9ac5'; ctx.fillRect(x - 55, y - 78, 110, 4);
     ctx.fillStyle = '#4a4a7a'; ctx.fillRect(x - 40, y - 78, 8, 18); ctx.fillRect(x + 32, y - 78, 8, 18);
     ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x - 50, y - 76, 100, 2);
   } else {
-    // робот-охранник с деталями
     ctx.fillStyle = '#4a4a5a';
     ctx.beginPath(); ctx.arc(x, y - 30, 26, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#6a6a8a';
@@ -627,129 +652,133 @@ function drawMinion(x, y, sliding, t) {
   const headR = sliding ? 15 : 20;
   const runPhase = Math.sin(t * 14);
 
+  // наклон при смене полосы
+  const targetX = laneX()[state.playerLane];
+  const tilt = Math.max(-0.25, Math.min(0.25, (targetX - x) / W * 2));
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+
   // тень
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(x, y + 6, 20 * scale, 6, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 6, 20 * scale, 6, 0, 0, Math.PI*2); ctx.fill();
 
   // ножки
   ctx.fillStyle = '#222';
   const legOffset = state.jumping ? 0 : runPhase * 5;
-  ctx.fillRect(x - 12, y - 6 + (state.jumping ? -4 : legOffset), 7, 10);
-  ctx.fillRect(x + 5, y - 6 + (state.jumping ? -4 : -legOffset), 7, 10);
+  ctx.fillRect(-12, -6 + (state.jumping ? -4 : legOffset), 7, 10);
+  ctx.fillRect(5, -6 + (state.jumping ? -4 : -legOffset), 7, 10);
 
   // тело
-  const bodyGrd = ctx.createLinearGradient(x - 18, y - bodyH, x + 18, y);
+  const bodyGrd = ctx.createLinearGradient(-18, -bodyH, 18, 0);
   bodyGrd.addColorStop(0, lighten(skin.body, 25));
   bodyGrd.addColorStop(0.5, skin.body);
   bodyGrd.addColorStop(1, darken(skin.body, 25));
   ctx.fillStyle = bodyGrd;
-  roundRect(x - 18 * scale, y - bodyH - 6, 36 * scale, bodyH, 8); ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x - 6, y - bodyH * 0.65, 12, 7);
+  roundRect(-18 * scale, -bodyH - 6, 36 * scale, bodyH, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-6, -bodyH * 0.65, 12, 7);
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x - 12, y - bodyH - 6); ctx.lineTo(x - 12, y - 6); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x + 12, y - bodyH - 6); ctx.lineTo(x + 12, y - 6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-12, -bodyH - 6); ctx.lineTo(-12, -6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(12, -bodyH - 6); ctx.lineTo(12, -6); ctx.stroke();
 
   // ручки
   ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 5; ctx.lineCap = 'round';
   const armSwing = state.jumping ? -8 : runPhase * 6;
-  ctx.beginPath(); ctx.moveTo(x - 17, y - bodyH + 4); ctx.lineTo(x - 24, y - bodyH + 14 + armSwing); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x + 17, y - bodyH + 4); ctx.lineTo(x + 24, y - bodyH + 14 - armSwing); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-17, -bodyH + 4); ctx.lineTo(-24, -bodyH + 14 + armSwing); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(17, -bodyH + 4); ctx.lineTo(24, -bodyH + 14 - armSwing); ctx.stroke();
 
   // голова
-  const headGrd = ctx.createRadialGradient(x - 6, y - bodyH - headR, 2, x, y - bodyH - headR, headR * 1.3);
+  const headGrd = ctx.createRadialGradient(-6, -bodyH - headR, 2, 0, -bodyH - headR, headR * 1.3);
   headGrd.addColorStop(0, '#fff6b0'); headGrd.addColorStop(0.6, '#ffe066'); headGrd.addColorStop(1, '#e6c200');
   ctx.fillStyle = headGrd;
-  ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 0.5, headR, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#c9a800'; ctx.lineWidth = 1.5; ctx.stroke();
 
   // очки
-  const gy = y - bodyH - headR * 0.5 - 3;
+  const gy = -bodyH - headR * 0.5 - 3;
   ctx.fillStyle = '#2a2a2a';
-  ctx.beginPath(); ctx.arc(x - 7, gy, 8, 0, Math.PI * 2); ctx.arc(x + 7, gy, 8, 0, Math.PI * 2); ctx.fill();
-  const lensGrd = ctx.createRadialGradient(x - 9, gy - 3, 1, x - 7, gy, 6);
+  ctx.beginPath(); ctx.arc(-7, gy, 8, 0, Math.PI * 2); ctx.arc(7, gy, 8, 0, Math.PI * 2); ctx.fill();
+  const lensGrd = ctx.createRadialGradient(-9, gy - 3, 1, -7, gy, 6);
   lensGrd.addColorStop(0, '#dff3ff'); lensGrd.addColorStop(1, '#7fb8d8');
   ctx.fillStyle = lensGrd;
-  ctx.beginPath(); ctx.arc(x - 7, gy, 5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 7, gy, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-7, gy, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(7, gy, 5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath(); ctx.arc(x - 9, gy - 2, 1.6, 0, Math.PI*2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 5, gy - 2, 1.6, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-9, gy - 2, 1.6, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5, gy - 2, 1.6, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.arc(x - 7, gy, 2, 0, Math.PI*2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 7, gy, 2, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-7, gy, 2, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(7, gy, 2, 0, Math.PI*2); ctx.fill();
   ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x - 15, gy); ctx.lineTo(x - 20, gy - 1); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x + 15, gy); ctx.lineTo(x + 20, gy - 1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-15, gy); ctx.lineTo(-20, gy - 1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(15, gy); ctx.lineTo(20, gy - 1); ctx.stroke();
 
   // рот
   ctx.strokeStyle = '#7a5a00'; ctx.lineWidth = 2;
   ctx.beginPath();
-  if (state.jumping) ctx.arc(x, gy + 10, 4, 0, Math.PI * 2);
-  else ctx.arc(x, gy + 8, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+  if (state.jumping) ctx.arc(0, gy + 10, 4, 0, Math.PI * 2);
+  else ctx.arc(0, gy + 8, 5, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
-  // головные уборы / аксессуары
+  // аксессуары
   if (skin.hat === 'chef') {
     ctx.fillStyle = '#fff';
-    ctx.fillRect(x - 14, y - bodyH - headR * 2 - 4, 28, 12);
+    ctx.fillRect(-14, -bodyH - headR * 2 - 4, 28, 12);
     ctx.beginPath();
-    ctx.arc(x - 7, y - bodyH - headR * 2 - 6, 9, 0, Math.PI*2);
-    ctx.arc(x + 7, y - bodyH - headR * 2 - 6, 9, 0, Math.PI*2);
+    ctx.arc(-7, -bodyH - headR * 2 - 6, 9, 0, Math.PI*2);
+    ctx.arc(7, -bodyH - headR * 2 - 6, 9, 0, Math.PI*2);
     ctx.fill();
   } else if (skin.hat === 'helmet') {
     ctx.strokeStyle = '#ccc'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 0.5, headR + 5, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR + 5, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = 'rgba(150,200,255,0.25)'; ctx.fill();
   } else if (skin.hat === 'pirate') {
-    ctx.fillStyle = '#111'; ctx.fillRect(x - 9, gy - 4, 18, 7);
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x + 7, gy, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.fillRect(-9, gy - 4, 18, 7);
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(7, gy, 7, 0, Math.PI * 2); ctx.fill();
   } else if (skin.hat === 'cape') {
     ctx.fillStyle = '#e63946';
-    ctx.beginPath(); ctx.moveTo(x - 18, y - bodyH); ctx.lineTo(x - 42, y); ctx.lineTo(x - 13, y); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-18, -bodyH); ctx.lineTo(-42, 0); ctx.lineTo(-13, 0); ctx.closePath(); ctx.fill();
   } else if (skin.hat === 'monocle') {
     ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x + 7, gy, 9, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x + 16, gy); ctx.lineTo(x + 23, gy + 9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(7, gy, 9, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(16, gy); ctx.lineTo(23, gy + 9); ctx.stroke();
   } else if (skin.hat === 'banana') {
-    // костюм банана — жёлтая шапочка с изгибом
     ctx.fillStyle = '#f5d000';
-    ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 0.5, headR + 4, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR + 4, Math.PI, 0); ctx.fill();
     ctx.strokeStyle = '#d9a800'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 0.5, headR + 4, Math.PI, 0); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR + 4, Math.PI, 0); ctx.stroke();
     ctx.fillStyle = '#5a3a00';
-    ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 2 - 2, 3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -bodyH - headR * 2 - 2, 3, 0, Math.PI*2); ctx.fill();
   } else if (skin.hat === 'robot') {
-    // робо-антенна + панель
     ctx.strokeStyle = '#aaa'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, y - bodyH - headR * 2); ctx.lineTo(x, y - bodyH - headR * 2 - 10); ctx.stroke();
-    ctx.fillStyle = '#ff4444'; ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 2 - 12, 3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, -bodyH - headR * 2); ctx.lineTo(0, -bodyH - headR * 2 - 10); ctx.stroke();
+    ctx.fillStyle = '#ff4444'; ctx.beginPath(); ctx.arc(0, -bodyH - headR * 2 - 12, 3, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.fillRect(x - 10, y - bodyH + 6, 20, 4);
+    ctx.fillRect(-10, -bodyH + 6, 20, 4);
   } else if (skin.hat === 'ninja') {
-    // маска
     ctx.fillStyle = '#111';
-    ctx.fillRect(x - headR, gy - 2, headR * 2, 12);
+    ctx.fillRect(-headR, gy - 2, headR * 2, 12);
     ctx.fillStyle = '#e63946';
-    ctx.fillRect(x - 6, gy + 2, 12, 3);
+    ctx.fillRect(-6, gy + 2, 12, 3);
   } else if (skin.hat === 'cowboy') {
-    // шляпа
     ctx.fillStyle = '#5a3a1a';
-    ctx.beginPath(); ctx.ellipse(x, y - bodyH - headR * 2, headR + 10, 6, 0, 0, Math.PI*2); ctx.fill();
-    ctx.fillRect(x - headR * 0.7, y - bodyH - headR * 2 - 16, headR * 1.4, 16);
+    ctx.beginPath(); ctx.ellipse(0, -bodyH - headR * 2, headR + 10, 6, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillRect(-headR * 0.7, -bodyH - headR * 2 - 16, headR * 1.4, 16);
   } else if (skin.hat === 'knight') {
-    // шлем
     ctx.fillStyle = '#8a9ab0';
-    ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 0.5, headR + 4, Math.PI, 0); ctx.fill();
-    ctx.fillRect(x - headR - 4, y - bodyH - headR * 0.5, headR * 2 + 8, 10);
+    ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR + 4, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-headR - 4, -bodyH - headR * 0.5, headR * 2 + 8, 10);
     ctx.fillStyle = '#222';
-    ctx.fillRect(x - 8, y - bodyH - headR * 0.5 + 2, 16, 3);
+    ctx.fillRect(-8, -bodyH - headR * 0.5 + 2, 16, 3);
   } else if (skin.hat === 'snowman') {
-    // шапка снеговика
     ctx.fillStyle = '#e8f0ff';
-    ctx.beginPath(); ctx.arc(x, y - bodyH - headR * 0.5, headR + 6, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR + 6, Math.PI, 0); ctx.fill();
     ctx.fillStyle = '#e63946';
-    ctx.fillRect(x - 2, y - bodyH - headR * 2 - 4, 4, 10);
+    ctx.fillRect(-2, -bodyH - headR * 2 - 4, 4, 10);
   }
+
+  ctx.restore();
 }
 
 function lighten(hex, amt) {
@@ -784,7 +813,7 @@ function showSkins() {
 }
 function closeSkins() { document.getElementById('skinModal').classList.add('hidden'); }
 
-// ---------- АНИМАЦИЯ ОТКРЫТИЯ КЕЙСА ----------
+// ---------- КЕЙС ----------
 function openChest() {
   if (state.golden < 5) return;
   state.golden -= 5;
@@ -890,7 +919,7 @@ function renderStatsList(list, sourceLabel) {
   top.forEach((e, i) => {
     const tr = document.createElement('tr');
     if (i === 0) tr.classList.add('top1');
-    if ((e.name || 'Гость') === (state.playerName || 'Гость')) tr.classList.add('me');
+    if ((e.id && e.id === DEVICE_ID) || (e.name || 'Гость') === (state.playerName || 'Гость')) tr.classList.add('me');
     tr.innerHTML = `
       <td class="rank">${i + 1}</td>
       <td>${escapeHtml(e.name || 'Гость')}</td>
