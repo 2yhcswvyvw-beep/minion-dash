@@ -20,17 +20,11 @@
   #overlay.hidden { display: none; }
   .game-title {
     font-family: 'Rubik', 'Segoe UI', Arial, sans-serif;
-    font-size: 46px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    text-transform: uppercase;
+    font-size: 44px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
     background: linear-gradient(180deg, #fff6b0 0%, #ffd93d 45%, #e6a800 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
     filter: drop-shadow(0 4px 0 #8a5a00) drop-shadow(0 0 18px rgba(255,217,61,0.55));
-    margin-bottom: 10px;
-    line-height: 1.1;
+    margin-bottom: 10px; line-height: 1.1;
   }
   #overlay p { color: #ddd; font-size: 14px; margin-bottom: 14px; line-height: 1.5; max-width: 340px; }
   .btn { background: linear-gradient(180deg,#ffe066,#ffd93d); color: #1a1a2e; border: none; padding: 13px 30px; border-radius: 28px; font-size: 18px; font-weight: 800; cursor: pointer; box-shadow: 0 5px 0 #b8860b, 0 8px 16px rgba(0,0,0,0.4); transition: transform 0.1s; margin: 5px; }
@@ -154,16 +148,11 @@
 </div>
 
 <script>
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-let W, H;
-function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
-window.addEventListener('resize', resize); resize();
+// ====== SUPABASE CONFIG ======
+const SUPABASE_URL = 'https://uvjanbloutknostzatqu.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_wQHDTpp0clC3lql94lbLPA_Gah93X_Q';
 
-const LANES = 3;
-const laneX = () => [W*0.25, W*0.5, W*0.75];
-
-// ---------- УНИКАЛЬНАЯ СЕССИЯ ----------
+// ====== УНИКАЛЬНОЕ УСТРОЙСТВО ======
 function getOrCreateDeviceId() {
   let id = localStorage.getItem('minionDashDeviceId');
   if (!id) {
@@ -174,42 +163,61 @@ function getOrCreateDeviceId() {
 }
 const DEVICE_ID = getOrCreateDeviceId();
 
-// ---------- ОБЩАЯ СТАТИСТИКА ----------
-const STATS_URL = 'https://jsonblob.com/api/jsonBlob/1100000000000000000';
-const STATS_TIMEOUT = 4000;
-
-async function fetchGlobalStats() {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), STATS_TIMEOUT);
-  try {
-    const res = await fetch(STATS_URL, { signal: controller.signal, cache: 'no-store' });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
-  } catch (e) { clearTimeout(timer); return null; }
+// ====== СЕТЬ (Supabase REST) ======
+async function supaFetch(path, options = {}) {
+  const res = await fetch(SUPABASE_URL + '/rest/v1/' + path, {
+    ...options,
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Authorization': 'Bearer ' + SUPABASE_KEY,
+      'Content-Type': 'application/json',
+      'Prefer': options.prefer || 'return=representation',
+      ...(options.headers || {})
+    }
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error('Supabase HTTP ' + res.status + ': ' + errText);
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
-async function submitScoreToGlobal(entry) {
+// ====== СОХРАНЕНИЕ РЕЗУЛЬТАТА ======
+async function submitScore(entry) {
   try {
-    const list = await fetchGlobalStats();
-    let data = list || [];
-    data = data.filter(e => e.id !== entry.id);
-    data.push(entry);
-    data.sort((a, b) => b.score - a.score);
-    const top = data.slice(0, 200);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), STATS_TIMEOUT);
-    await fetch(STATS_URL, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(top),
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-  } catch (e) {}
+    const existing = await supaFetch(`leaderboard?device_id=eq.${encodeURIComponent(entry.id)}&select=*`);
+    if (existing && existing.length > 0) {
+      const row = existing[0];
+      if (entry.score > row.score) {
+        await supaFetch(`leaderboard?id=eq.${row.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ score: entry.score, bananas: entry.bananas, nickname: entry.name })
+        });
+      }
+    } else {
+      await supaFetch('leaderboard', {
+        method: 'POST',
+        body: JSON.stringify({ device_id: entry.id, nickname: entry.name, score: entry.score, bananas: entry.bananas })
+      });
+    }
+  } catch (e) {
+    console.warn('Ошибка отправки:', e);
+  }
 }
 
+// ====== ЗАГРУЗКА ТОП-15 ======
+async function loadLeaderboard() {
+  try {
+    const rows = await supaFetch('leaderboard?select=nickname,score,bananas,device_id&order=score.desc&limit=15');
+    return rows || [];
+  } catch (e) {
+    console.warn('Ошибка загрузки таблицы:', e);
+    return null;
+  }
+}
+
+// ====== ЛОКАЛЬНЫЙ РЕЗЕРВ ======
 function getLocalStats() {
   try { return JSON.parse(localStorage.getItem('minionDashStatsV2') || '[]'); }
   catch (e) { return []; }
@@ -222,14 +230,12 @@ function saveLocalStat(entry) {
   localStorage.setItem('minionDashStatsV2', JSON.stringify(list.slice(0, 50)));
 }
 
-// ---------- СОСТОЯНИЕ ----------
+// ====== СОСТОЯНИЕ ======
 let state = {
   running: false, over: false,
   score: 0, bananas: 0, golden: 0, lives: 3,
   speed: 6, distance: 0,
-  playerLane: 1,
-  playerX: W * 0.5,
-  playerY: 0, vy: 0,
+  playerLane: 1, playerX: 0, playerY: 0, vy: 0,
   jumping: false, sliding: false, slideTimer: 0,
   invuln: 0, objects: [], particles: [],
   spawnTimer: 0, gruTimer: 0, gruSay: '', gruShow: 0,
@@ -261,7 +267,16 @@ const GRU_PHRASES = [
   'Этот аппарат стоил миллион!', 'Ну всё, ты доигрался!'
 ];
 
-// ---------- ВВОД ----------
+// ====== CANVAS ======
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize); resize();
+const LANES = 3;
+const laneX = () => [W*0.25, W*0.5, W*0.75];
+
+// ====== ВВОД ======
 let touchStart = null;
 window.addEventListener('keydown', e => {
   if (!state.running) return;
@@ -300,27 +315,40 @@ function doSlide() {
   state.sliding = true; state.slideTimer = 0.55;
 }
 
-// ---------- МЕНЮ ----------
+// ====== СТАРТОВЫЙ ЭКРАН ======
 function showStartScreen() {
   const ov = document.getElementById('overlay');
   ov.classList.remove('hidden');
+  const hasName = !!state.playerName;
   ov.innerHTML = `
     <div class="game-title">MINION DASH</div>
     <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по лаборатории, собирая бананы.</p>
-    <div style="margin-bottom:8px; color:#aaa; font-size:13px;">Как тебя зовут?</div>
-    <input type="text" id="nameInput" maxlength="16" placeholder="Введи имя" value="${state.playerName || ''}">
-    <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
-      <button class="btn" onclick="submitName()">Играть</button>
-      <button class="btn secondary" onclick="showSkins()">Скины</button>
-      <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
-    </div>
+    ${hasName ? `
+      <p style="color:#ffd93d; font-weight:800;">Игрок: ${escapeHtml(state.playerName)}</p>
+      <p style="font-size:12px; color:#aaa;">Один аккаунт на одно устройство</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+        <button class="btn" onclick="startGame()">Играть</button>
+        <button class="btn secondary" onclick="showSkins()">Скины</button>
+        <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
+      </div>
+    ` : `
+      <div style="margin-bottom:8px; color:#aaa; font-size:13px;">Как тебя зовут? (запомнится на этом устройстве)</div>
+      <input type="text" id="nameInput" maxlength="16" placeholder="Введи имя" value="">
+      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+        <button class="btn" onclick="submitName()">Играть</button>
+        <button class="btn secondary" onclick="showSkins()">Скины</button>
+        <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
+      </div>
+    `}
     <p style="font-size:12px; color:#888; margin-top:14px;">Рекорд: ${state.best}</p>
     <p style="font-size:12px; color:#888;">Свайпы: влево/вправо — полоса, вверх — прыжок, вниз — подкат.</p>
     <p style="font-size:11px; color:#666; margin-top:8px;">ID устройства: ${DEVICE_ID.slice(0,8)}…</p>
   `;
 }
+
 function submitName() {
   const inp = document.getElementById('nameInput');
+  if (!inp) { startGame(); return; }
   const name = (inp.value || '').trim() || 'Гость';
   state.playerName = name;
   localStorage.setItem('minionDashName', name);
@@ -351,7 +379,7 @@ function updateHUD() {
   document.getElementById('chestBtn').classList.toggle('show', state.golden >= 5);
 }
 
-// ---------- ОБНОВЛЕНИЕ ----------
+// ====== ОБНОВЛЕНИЕ ======
 function update(dt) {
   if (!state.running) return;
   state.time += dt;
@@ -360,7 +388,6 @@ function update(dt) {
   state.distance += move;
   state.score += dt * state.speed * 2;
 
-  // плавное движение по X
   const targetX = laneX()[state.playerLane];
   state.playerX += (targetX - state.playerX) * Math.min(1, dt * 12);
 
@@ -393,7 +420,6 @@ function update(dt) {
     const o = state.objects[i];
     o.y += move;
     if (o.y > H + 100) { state.objects.splice(i, 1); continue; }
-
     const px = state.playerX;
     const py = H - 150 + state.playerY;
     const pTop = py - (state.sliding ? 22 : 62);
@@ -421,7 +447,6 @@ function update(dt) {
       }
     }
   }
-
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
     p.x += p.vx * dt * 60; p.y += p.vy * dt * 60; p.life -= dt;
@@ -449,26 +474,25 @@ function gameOver() {
     id: DEVICE_ID,
     name: state.playerName || 'Гость',
     score: finalScore,
-    bananas: state.bananas,
-    date: new Date().toISOString()
+    bananas: state.bananas
   };
   saveLocalStat(entry);
-  submitScoreToGlobal(entry);
+  submitScore(entry);
+  updateHUD();
 
   const ov = document.getElementById('overlay');
   ov.classList.remove('hidden');
   ov.innerHTML = `
     <div class="game-title" style="font-size:34px;">GAME OVER</div>
-    <p>Игрок: <b style="color:#ffd93d">${state.playerName || 'Гость'}</b><br>
+    <p>Игрок: <b style="color:#ffd93d">${escapeHtml(state.playerName || 'Гость')}</b><br>
     Очки: <b style="color:#ffd93d">${finalScore}</b><br>
     Бананов: ${state.bananas} · Золотых: ${state.golden}<br>
     Рекорд: ${state.best}</p>
     <button class="btn" onclick="startGame()">Ещё раз</button>
     <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
-    <button class="btn secondary" onclick="showStartScreen()">Сменить имя</button>
+    <button class="btn secondary" onclick="showStartScreen()">Меню</button>
     <button class="btn secondary" onclick="showSkins()">Скины</button>
   `;
-  if (state.golden >= 5) document.getElementById('chestBtn').classList.add('show');
 }
 
 function spawnObject() {
@@ -488,21 +512,17 @@ function spawnObject() {
 
 function burst(x, y, color) {
   for (let i = 0; i < 8; i++) {
-    state.particles.push({
-      x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
-      life: 0.5, color, size: 3 + Math.random() * 3
-    });
+    state.particles.push({ x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8, life: 0.5, color, size: 3 + Math.random() * 3 });
   }
 }
 
-// ---------- РЕНДЕР ----------
+// ====== РЕНДЕР ======
 function render() {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#1c1c3a'); g.addColorStop(0.55, '#2e2e54'); g.addColorStop(1, '#12122a');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
   const horizon = H * 0.62;
-
   ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1.5;
   for (let x = 0; x < W; x += 70) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, horizon); ctx.stroke(); }
   for (let y = 0; y < horizon; y += 70) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
@@ -651,8 +671,6 @@ function drawMinion(x, y, sliding, t) {
   const bodyH = sliding ? 24 : 40;
   const headR = sliding ? 15 : 20;
   const runPhase = Math.sin(t * 14);
-
-  // наклон при смене полосы
   const targetX = laneX()[state.playerLane];
   const tilt = Math.max(-0.25, Math.min(0.25, (targetX - x) / W * 2));
 
@@ -660,17 +678,14 @@ function drawMinion(x, y, sliding, t) {
   ctx.translate(x, y);
   ctx.rotate(tilt);
 
-  // тень
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath(); ctx.ellipse(0, 6, 20 * scale, 6, 0, 0, Math.PI*2); ctx.fill();
 
-  // ножки
   ctx.fillStyle = '#222';
   const legOffset = state.jumping ? 0 : runPhase * 5;
   ctx.fillRect(-12, -6 + (state.jumping ? -4 : legOffset), 7, 10);
   ctx.fillRect(5, -6 + (state.jumping ? -4 : -legOffset), 7, 10);
 
-  // тело
   const bodyGrd = ctx.createLinearGradient(-18, -bodyH, 18, 0);
   bodyGrd.addColorStop(0, lighten(skin.body, 25));
   bodyGrd.addColorStop(0.5, skin.body);
@@ -682,20 +697,17 @@ function drawMinion(x, y, sliding, t) {
   ctx.beginPath(); ctx.moveTo(-12, -bodyH - 6); ctx.lineTo(-12, -6); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(12, -bodyH - 6); ctx.lineTo(12, -6); ctx.stroke();
 
-  // ручки
   ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 5; ctx.lineCap = 'round';
   const armSwing = state.jumping ? -8 : runPhase * 6;
   ctx.beginPath(); ctx.moveTo(-17, -bodyH + 4); ctx.lineTo(-24, -bodyH + 14 + armSwing); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(17, -bodyH + 4); ctx.lineTo(24, -bodyH + 14 - armSwing); ctx.stroke();
 
-  // голова
   const headGrd = ctx.createRadialGradient(-6, -bodyH - headR, 2, 0, -bodyH - headR, headR * 1.3);
   headGrd.addColorStop(0, '#fff6b0'); headGrd.addColorStop(0.6, '#ffe066'); headGrd.addColorStop(1, '#e6c200');
   ctx.fillStyle = headGrd;
   ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#c9a800'; ctx.lineWidth = 1.5; ctx.stroke();
 
-  // очки
   const gy = -bodyH - headR * 0.5 - 3;
   ctx.fillStyle = '#2a2a2a';
   ctx.beginPath(); ctx.arc(-7, gy, 8, 0, Math.PI * 2); ctx.arc(7, gy, 8, 0, Math.PI * 2); ctx.fill();
@@ -714,14 +726,12 @@ function drawMinion(x, y, sliding, t) {
   ctx.beginPath(); ctx.moveTo(-15, gy); ctx.lineTo(-20, gy - 1); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(15, gy); ctx.lineTo(20, gy - 1); ctx.stroke();
 
-  // рот
   ctx.strokeStyle = '#7a5a00'; ctx.lineWidth = 2;
   ctx.beginPath();
   if (state.jumping) ctx.arc(0, gy + 10, 4, 0, Math.PI * 2);
   else ctx.arc(0, gy + 8, 5, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
-  // аксессуары
   if (skin.hat === 'chef') {
     ctx.fillStyle = '#fff';
     ctx.fillRect(-14, -bodyH - headR * 2 - 4, 28, 12);
@@ -789,7 +799,7 @@ function lighten(hex, amt) {
 }
 function darken(hex, amt) { return lighten(hex, -amt); }
 
-// ---------- СКИНЫ ----------
+// ====== СКИНЫ ======
 function showSkins() {
   const grid = document.getElementById('skinGrid');
   grid.innerHTML = '';
@@ -813,7 +823,7 @@ function showSkins() {
 }
 function closeSkins() { document.getElementById('skinModal').classList.add('hidden'); }
 
-// ---------- КЕЙС ----------
+// ====== КЕЙС ======
 function openChest() {
   if (state.golden < 5) return;
   state.golden -= 5;
@@ -900,7 +910,7 @@ function toast(msg) {
   state.toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ---------- СТАТИСТИКА ----------
+// ====== СТАТИСТИКА ======
 function showStats() {
   document.getElementById('statsModal').classList.remove('hidden');
   loadGlobalStats();
@@ -912,6 +922,7 @@ function renderStatsList(list, sourceLabel) {
   body.innerHTML = '';
   if (!list || list.length === 0) {
     body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#888;padding:20px;">Пока никто не играл</td></tr>';
+    document.getElementById('statsStatus').textContent = sourceLabel;
     return;
   }
   list.sort((a, b) => b.score - a.score);
@@ -919,10 +930,10 @@ function renderStatsList(list, sourceLabel) {
   top.forEach((e, i) => {
     const tr = document.createElement('tr');
     if (i === 0) tr.classList.add('top1');
-    if ((e.id && e.id === DEVICE_ID) || (e.name || 'Гость') === (state.playerName || 'Гость')) tr.classList.add('me');
+    if ((e.device_id && e.device_id === DEVICE_ID) || (e.id && e.id === DEVICE_ID) || (e.nickname || e.name || 'Гость') === (state.playerName || 'Гость')) tr.classList.add('me');
     tr.innerHTML = `
       <td class="rank">${i + 1}</td>
-      <td>${escapeHtml(e.name || 'Гость')}</td>
+      <td>${escapeHtml(e.nickname || e.name || 'Гость')}</td>
       <td class="pts">${e.score}</td>
       <td class="ban">🍌 ${e.bananas || 0}</td>
     `;
@@ -938,16 +949,16 @@ function escapeHtml(s) {
 async function loadGlobalStats() {
   const status = document.getElementById('statsStatus');
   status.textContent = 'Загрузка общей таблицы...';
-  const globalList = await fetchGlobalStats();
+  const globalList = await loadLeaderboard();
   if (globalList === null) {
-    const local = getLocalStats();
-    renderStatsList(local, '⚠️ Общий сервер недоступен — показана локальная статистика (только это устройство)');
+    const local = getLocalStats().map(e => ({ nickname: e.name, score: e.score, bananas: e.bananas, device_id: e.id }));
+    renderStatsList(local, '⚠️ Нет связи с сервером — показана локальная статистика');
   } else {
     renderStatsList(globalList, '🌍 Общая таблица (все игроки)');
   }
 }
 
-// ---------- ЗАПУСК ----------
+// ====== ЗАПУСК ======
 let lastTime = 0;
 function loop(ts) {
   const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
