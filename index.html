@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Миньон Дэш</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; background: #1a1a2e; font-family: 'Segoe UI', Arial, sans-serif; }
+  #game { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #2a2a4a; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  .hud { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10; }
+  .hud-box { background: rgba(0,0,0,0.55); color: #fff; padding: 8px 14px; border-radius: 12px; font-size: 16px; font-weight: 700; backdrop-filter: blur(4px); }
+  .hud-box span { color: #ffd93d; }
+  .lives { font-size: 20px; letter-spacing: 2px; }
+
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10,10,30,0.82); z-index: 20; text-align: center; padding: 20px; }
+  #overlay.hidden { display: none; }
+  #overlay h1 { color: #ffd93d; font-size: 38px; margin-bottom: 8px; text-shadow: 0 3px 0 #b8860b; }
+  #overlay p { color: #ddd; font-size: 15px; margin-bottom: 18px; line-height: 1.5; max-width: 340px; }
+  .btn { background: #ffd93d; color: #1a1a2e; border: none; padding: 14px 34px; border-radius: 30px; font-size: 20px; font-weight: 800; cursor: pointer; box-shadow: 0 5px 0 #b8860b; transition: transform 0.1s; margin: 6px; }
+  .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #b8860b; }
+  .btn.secondary { background: #4a6fa5; color: #fff; box-shadow: 0 5px 0 #2d4566; }
+  .btn.secondary:active { box-shadow: 0 1px 0 #2d4566; }
+
+  #chestBtn { position: absolute; bottom: 18px; right: 18px; z-index: 15; display: none; }
+  #chestBtn.show { display: block; }
+  #chestBtn .btn { font-size: 16px; padding: 12px 22px; }
+
+  .skin-modal { position: absolute; inset: 0; background: rgba(10,10,30,0.9); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+  .skin-modal.hidden { display: none; }
+  .skin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
+  .skin-card { background: #2a2a4a; border: 2px solid #444; border-radius: 14px; padding: 10px; text-align: center; color: #fff; font-size: 12px; cursor: pointer; transition: 0.15s; }
+  .skin-card.selected { border-color: #ffd93d; box-shadow: 0 0 12px #ffd93d88; }
+  .skin-card .avatar { width: 50px; height: 60px; margin: 0 auto 6px; position: relative; }
+  .skin-card .avatar .body { position: absolute; bottom: 0; left: 8px; width: 34px; height: 30px; background: #3a5fcd; border-radius: 6px 6px 4px 4px; }
+  .skin-card .avatar .head { position: absolute; top: 0; left: 5px; width: 40px; height: 34px; background: #ffe066; border-radius: 50%; }
+  .skin-card .avatar .goggles { position: absolute; top: 10px; left: 12px; width: 26px; height: 10px; background: #333; border-radius: 5px; }
+  .skin-card .avatar .goggles::before, .skin-card .avatar .goggles::after { content: ''; position: absolute; top: 2px; width: 8px; height: 6px; background: #9ad; border-radius: 50%; }
+  .skin-card .avatar .goggles::before { left: 2px; }
+  .skin-card .avatar .goggles::after { right: 2px; }
+
+  #toast { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.85); color: #ffd93d; padding: 14px 26px; border-radius: 14px; font-size: 18px; font-weight: 700; z-index: 25; opacity: 0; transition: opacity 0.3s; pointer-events: none; text-align: center; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="canvas"></canvas>
+
+  <div class="hud">
+    <div>
+      <div class="hud-box">Очки: <span id="score">0</span></div>
+      <div class="hud-box" style="margin-top:6px;">🍌 <span id="bananas">0</span></div>
+    </div>
+    <div style="text-align:right;">
+      <div class="hud-box lives" id="lives">❤️❤️❤️</div>
+      <div class="hud-box" style="margin-top:6px;">⭐ <span id="golden">0</span>/5</div>
+    </div>
+  </div>
+
+  <button id="chestBtn" class="btn" onclick="openChest()">🎁 Открыть ящик</button>
+
+  <div id="overlay">
+    <h1>🍌 Миньон Дэш</h1>
+    <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по лаборатории, собирая бананы.</p>
+    <p style="font-size:13px; color:#aaa;">Свайпы: влево/вправо — полоса, вверх — прыжок, вниз — подкат.<br>На ПК: стрелки.</p>
+    <button class="btn" onclick="startGame()">Играть</button>
+    <button class="btn secondary" onclick="showSkins()">Скины</button>
+  </div>
+
+  <div id="skinModal" class="skin-modal hidden">
+    <h2 style="color:#ffd93d; font-size:24px;">Скины</h2>
+    <p style="color:#aaa; font-size:13px;">5 ⭐ = 1 ящик = случайный скин</p>
+    <div class="skin-grid" id="skinGrid"></div>
+    <button class="btn" onclick="closeSkins()">Назад</button>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+// ---------- КОНСТАНТЫ ----------
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const LANES = 3;
+const laneX = () => [W*0.25, W*0.5, W*0.75];
+
+// ---------- СОСТОЯНИЕ ----------
+let state = {
+  running: false,
+  over: false,
+  score: 0,
+  bananas: 0,
+  golden: 0,
+  lives: 3,
+  speed: 6,
+  distance: 0,
+  playerLane: 1,
+  playerY: 0,
+  vy: 0,
+  jumping: false,
+  sliding: false,
+  slideTimer: 0,
+  invuln: 0,
+  objects: [],
+  particles: [],
+  spawnTimer: 0,
+  gruTimer: 0,
+  gruSay: '',
+  gruShow: 0,
+  toastTimer: 0,
+  skin: 0,
+  unlocked: [0],
+  best: parseInt(localStorage.getItem('minionDashBest') || '0'),
+};
+
+const SKINS = [
+  { name: 'Классика', body: '#3a5fcd', hat: null },
+  { name: 'Повар', body: '#ffffff', hat: 'chef' },
+  { name: 'Космонавт', body: '#cccccc', hat: 'helmet' },
+  { name: 'Пират', body: '#222222', hat: 'pirate' },
+  { name: 'Супергерой', body: '#e63946', hat: 'cape' },
+  { name: 'Злодей', body: '#111111', hat: 'monocle' },
+];
+
+const GRU_PHRASES = [
+  'Стой! Вернись!', 'Это мой кофе!', 'Ты сломал луч!',
+  'Я почти украл Луну!', 'Миньон, назад!', 'Ты уволен!',
+  'Этот аппарат стоил миллион!', 'Ну всё, ты доигрался!'
+];
+
+// ---------- ВВОД ----------
+let touchStart = null;
+window.addEventListener('keydown', e => {
+  if (!state.running) return;
+  if (e.key === 'ArrowLeft') moveLane(-1);
+  if (e.key === 'ArrowRight') moveLane(1);
+  if (e.key === 'ArrowUp') doJump();
+  if (e.key === 'ArrowDown') doSlide();
+});
+canvas.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  touchStart = { x: t.clientX, y: t.clientY };
+}, { passive: true });
+canvas.addEventListener('touchend', e => {
+  if (!touchStart || !state.running) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touchStart.x;
+  const dy = t.clientY - touchStart.y;
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (Math.max(ax, ay) < 25) return;
+  if (ax > ay) moveLane(dx > 0 ? 1 : -1);
+  else if (dy < 0) doJump();
+  else doSlide();
+  touchStart = null;
+}, { passive: true });
+
+function moveLane(dir) {
+  if (state.sliding) return;
+  state.playerLane = Math.max(0, Math.min(LANES-1, state.playerLane + dir));
+}
+function doJump() {
+  if (state.jumping || state.sliding) return;
+  state.jumping = true;
+  state.vy = -14;
+  state.playerY = 0;
+}
+function doSlide() {
+  if (state.sliding || state.jumping) return;
+  state.sliding = true;
+  state.slideTimer = 0.5;
+}
+
+// ---------- ИГРОВОЙ ЦИКЛ ----------
+let lastTime = 0;
+function loop(ts) {
+  const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+  lastTime = ts;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function startGame() {
+  state.running = true;
+  state.over = false;
+  state.score = 0;
+  state.bananas = 0;
+  state.golden = 0;
+  state.lives = 3;
+  state.speed = 6;
+  state.distance = 0;
+  state.playerLane = 1;
+  state.playerY = 0;
+  state.vy = 0;
+  state.jumping = false;
+  state.sliding = false;
+  state.slideTimer = 0;
+  state.invuln = 1.5;
+  state.objects = [];
+  state.particles = [];
+  state.spawnTimer = 0.6;
+  state.gruTimer = 3;
+  state.gruShow = 0;
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('chestBtn').classList.remove('show');
+  updateHUD();
+}
+
+function updateHUD() {
+  document.getElementById('score').textContent = Math.floor(state.score);
+  document.getElementById('bananas').textContent = state.bananas;
+  document.getElementById('golden').textContent = state.golden;
+  document.getElementById('lives').textContent = '❤️'.repeat(state.lives) + '🖤'.repeat(3 - state.lives);
+  document.getElementById('chestBtn').classList.toggle('show', state.golden >= 5);
+}
+
+function update(dt) {
+  if (!state.running) return;
+
+  state.speed += dt * 0.35;
+  const move = state.speed * dt * 60;
+  state.distance += move;
+  state.score += dt * state.speed * 2;
+
+  if (state.jumping) {
+    state.vy += 40 * dt;
+    state.playerY += state.vy;
+    if (state.playerY >= 0) {
+      state.playerY = 0;
+      state.vy = 0;
+      state.jumping = false;
+    }
+  }
+  if (state.sliding) {
+    state.slideTimer -= dt;
+    if (state.slideTimer <= 0) state.sliding = false;
+  }
+  if (state.invuln > 0) state.invuln -= dt;
+
+  state.spawnTimer -= dt;
+  if (state.spawnTimer <= 0) {
+    spawnObject();
+    state.spawnTimer = Math.max(0.35, 0.9 - state.speed * 0.04);
+  }
+
+  state.gruTimer -= dt;
+  if (state.gruTimer <= 0) {
+    state.gruShow = 2.5;
+    state.gruSay = GRU_PHRASES[Math.floor(Math.random() * GRU_PHRASES.length)];
+    state.gruTimer = 6 + Math.random() * 5;
+  }
+  if (state.gruShow > 0) state.gruShow -= dt;
+
+  for (let i = state.objects.length - 1; i >= 0; i--) {
+    const o = state.objects[i];
+    o.y += move;
+    if (o.y > H + 100) {
+      state.objects.splice(i, 1);
+      continue;
+    }
+    const px = laneX()[state.playerLane];
+    const py = H - 140 + state.playerY;
+    const pTop = py - (state.sliding ? 30 : 80);
+    const pBottom = py + 10;
+    const pLeft = px - 22, pRight = px + 22;
+
+    if (o.type === 'banana' || o.type === 'golden') {
+      const ox = laneX()[o.lane], oy = o.y;
+      if (Math.abs(ox - px) < 40 && oy > pTop - 20 && oy < pBottom + 20) {
+        if (o.type === 'banana') { state.bananas++; state.score += 10; }
+        else { state.golden++; state.score += 50; }
+        burst(ox, oy, o.type === 'golden' ? '#ffd93d' : '#ffe066');
+        state.objects.splice(i, 1);
+        updateHUD();
+        continue;
+      }
+    } else if (o.type === 'obstacle') {
+      if (state.invuln <= 0 && Math.abs(laneX()[o.lane] - px) < 38) {
+        const obstacleTop = o.y - o.height;
+        const obstacleBottom = o.y;
+        if (o.kind === 'low') {
+          if (pBottom > obstacleTop && pTop < obstacleBottom) hit();
+        } else if (o.kind === 'high') {
+          if (!state.sliding && pTop < obstacleBottom && pBottom > obstacleTop) hit();
+        } else {
+          if (pBottom > obstacleTop && pTop < obstacleBottom) hit();
+        }
+      }
+    }
+  }
+
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const p = state.particles[i];
+    p.x += p.vx * dt * 60;
+    p.y += p.vy * dt * 60;
+    p.life -= dt;
+    if (p.life <= 0) state.particles.splice(i, 1);
+  }
+}
+
+function hit() {
+  if (state.invuln > 0 || state.over) return;
+  state.lives--;
+  state.invuln = 1.5;
+  state.speed = Math.max(5, state.speed - 1.5);
+  updateHUD();
+  if (state.lives <= 0) gameOver();
+}
+
+function gameOver() {
+  state.running = false;
+  state.over = true;
+  if (state.score > state.best) {
+    state.best = Math.floor(state.score);
+    localStorage.setItem('minionDashBest', state.best);
+  }
+  const ov = document.getElementById('overlay');
+  ov.classList.remove('hidden');
+  ov.innerHTML = `
+    <h1>💥 Попался!</h1>
+    <p>Очки: <b style="color:#ffd93d">${Math.floor(state.score)}</b><br>
+    Бананов: ${state.bananas} · Золотых: ${state.golden}<br>
+    Рекорд: ${state.best}</p>
+    <button class="btn" onclick="startGame()">Ещё раз</button>
+    <button class="btn secondary" onclick="showSkins()">Скины</button>
+  `;
+  if (state.golden >= 5) document.getElementById('chestBtn').classList.add('show');
+}
+
+function spawnObject() {
+  const lane = Math.floor(Math.random() * LANES);
+  const r = Math.random();
+  if (r < 0.45) {
+    const count = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+      state.objects.push({ type: Math.random() < 0.12 ? 'golden' : 'banana', lane, y: -40 - i * 45 });
+    }
+  } else {
+    const kinds = ['low', 'high', 'normal'];
+    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    state.objects.push({ type: 'obstacle', kind, lane, y: -60, height: kind === 'low' ? 50 : 70 });
+  }
+}
+
+function burst(x, y, color) {
+  for (let i = 0; i < 8; i++) {
+    state.particles.push({
+      x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
+      life: 0.5, color, size: 4 + Math.random() * 4
+    });
+  }
+}
+
+// ---------- РЕНДЕР ----------
+function render() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2a2a4a');
+  g.addColorStop(0.6, '#3a3a5e');
+  g.addColorStop(1, '#1a1a2e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x < W; x += 80) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H * 0.65); ctx.stroke();
+  }
+  for (let y = 0; y < H * 0.65; y += 80) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  ctx.fillStyle = 'rgba(120,120,160,0.25)';
+  ctx.fillRect(0, H*0.12, W, 18);
+  ctx.fillRect(0, H*0.28, W, 12);
+  ctx.fillStyle = 'rgba(80,200,120,0.25)';
+  ctx.fillRect(0, H*0.12, W, 4);
+
+  for (let i = 0; i < 6; i++) {
+    const x = W * 0.1 + i * W * 0.15;
+    const y = H * 0.42;
+    ctx.fillStyle = 'rgba(150,220,180,0.5)';
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(200,255,220,0.8)';
+    ctx.beginPath();
+    ctx.arc(x - 3, y - 3, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  const horizon = H * 0.65;
+  ctx.fillStyle = 'rgba(40,40,70,0.9)';
+  ctx.fillRect(0, horizon, W, H - horizon);
+
+  ctx.strokeStyle = 'rgba(255,217,61,0.25)';
+  ctx.lineWidth = 3;
+  for (let i = 1; i < LANES; i++) {
+    const x = (W / LANES) * i;
+    ctx.beginPath();
+    ctx.moveTo(x, horizon);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+
+  if (state.gruShow > 0) {
+    const alpha = Math.min(1, state.gruShow / 0.5);
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.9;
+    const gx = W * 0.82;
+    const gy = horizon - 120;
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.ellipse(gx, gy + 60, 22, 50, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(gx, gy, 18, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(gx - 4, gy - 2);
+    ctx.lineTo(gx - 22, gy + 2);
+    ctx.lineTo(gx - 4, gy + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = 'bold 14px Arial';
+    const tw = ctx.measureText(state.gruSay).width + 24;
+    const bx = Math.min(W - tw - 10, gx - tw/2);
+    const by = gy - 70;
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    roundRect(bx, by, tw, 34, 10);
+    ctx.fill();
+    ctx.fillStyle = '#111';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(state.gruSay, bx + tw/2, by + 17);
+    ctx.restore();
+  }
+
+  for (const o of state.objects) {
+    const x = laneX()[o.lane];
+    const y = o.y;
+    if (o.type === 'banana') {
+      drawBanana(x, y, 18, '#ffe066', '#e6b800');
+    } else if (o.type === 'golden') {
+      drawBanana(x, y, 22, '#ffd93d', '#ffaa00', true);
+    } else if (o.type === 'obstacle') {
+      if (o.kind === 'low') {
+        ctx.fillStyle = '#8b5a2b';
+        ctx.fillRect(x - 28, y - 50, 56, 50);
+        ctx.fillStyle = '#a0703a';
+        ctx.fillRect(x - 28, y - 50, 56, 8);
+        ctx.fillStyle = '#6b4420';
+        ctx.fillRect(x - 20, y - 38, 40, 4);
+      } else if (o.kind === 'high') {
+        ctx.fillStyle = '#7a7a9a';
+        ctx.fillRect(x - 60, y - 90, 120, 20);
+        ctx.fillStyle = '#9a9aba';
+        ctx.fillRect(x - 60, y - 90, 120, 5);
+      } else {
+        ctx.fillStyle = '#555';
+        ctx.beginPath();
+        ctx.arc(x, y - 35, 30, 0, Math.PI*2);
+        ctx.fill();
+        ctx.fillStyle = '#888';
+        ctx.beginPath();
+        ctx.arc(x - 8, y - 45, 8, 0, Math.PI*2);
+        ctx.fill();
+        ctx.fillStyle = '#ff4444';
+        ctx.beginPath();
+        ctx.arc(x + 8, y - 38, 5, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+  }
+
+  for (const p of state.particles) {
+    ctx.globalAlpha = Math.max(0, p.life * 2);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  if (state.running || !state.over) {
+    const px = laneX()[state.playerLane];
+    const py = H - 140 + state.playerY;
+    if (state.invuln > 0 && Math.floor(state.invuln * 10) % 2 === 0) {
+      ctx.globalAlpha = 0.5;
+    }
+    drawMinion(px, py, state.sliding);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBanana(x, y, size, color, dark, glow) {
+  if (glow) {
+    ctx.shadowColor = '#ffd93d';
+    ctx.shadowBlur = 20;
+  }
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, size, 0.2 * Math.PI, 1.2 * Math.PI);
+  ctx.arc(x + size * 0.5, y, size * 0.8, 1.2 * Math.PI, 0.2 * Math.PI, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function drawMinion(x, y, sliding) {
+  const skin = SKINS[state.skin];
+  const scale = sliding ? 0.85 : 1;
+  const bodyH = sliding ? 30 : 50;
+  const headR = sliding ? 18 : 24;
+
+  ctx.fillStyle = skin.body;
+  roundRect(x - 20 * scale, y - bodyH, 40 * scale, bodyH, 8);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.fillRect(x - 6, y - bodyH * 0.7, 12, 8);
+
+  ctx.fillStyle = '#ffe066';
+  ctx.beginPath();
+  ctx.arc(x, y - bodyH - headR * 0.5, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#d4b800';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#333';
+  const gy = y - bodyH - headR * 0.5 - 4;
+  ctx.beginPath();
+  ctx.arc(x - 8, gy, 9, 0, Math.PI * 2);
+  ctx.arc(x + 8, gy, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#9ad';
+  ctx.beginPath();
+  ctx.arc(x - 8, gy, 5, 0, Math.PI * 2);
+  ctx.arc(x + 8, gy, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (skin.hat === 'chef') {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x - 16, y - bodyH - headR * 2 - 4, 32, 14);
+    ctx.beginPath();
+    ctx.arc(x - 8, y - bodyH - headR * 2 - 6, 10, 0, Math.PI*2);
+    ctx.arc(x + 8, y - bodyH - headR * 2 - 6, 10, 0, Math.PI*2);
+    ctx.fill();
+  } else if (skin.hat === 'helmet') {
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(x, y - bodyH - headR * 0.5, headR + 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(150,200,255,0.3)';
+    ctx.fill();
+  } else if (skin.hat === 'pirate') {
+    ctx.fillStyle = '#111';
+    ctx.fillRect(x - 10, gy - 4, 20, 8);
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(x + 8, gy, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (skin.hat === 'cape') {
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.moveTo(x - 20, y - bodyH);
+    ctx.lineTo(x - 45, y);
+    ctx.lineTo(x - 15, y);
+    ctx.closePath();
+    ctx.fill();
+  } else if (skin.hat === 'monocle') {
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x + 8, gy, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + 18, gy);
+    ctx.lineTo(x + 26, gy + 10);
+    ctx.stroke();
+  }
+}
+
+// ---------- СКИНЫ ----------
+function showSkins() {
+  const grid = document.getElementById('skinGrid');
+  grid.innerHTML = '';
+  SKINS.forEach((s, i) => {
+    const unlocked = state.unlocked.includes(i);
+    const card = document.createElement('div');
+    card.className = 'skin-card' + (state.skin === i ? ' selected' : '');
+    card.innerHTML = `
+      <div class="avatar">
+        <div class="head"></div>
+        <div class="goggles"></div>
+        <div class="body" style="background:${s.body}"></div>
+      </div>
+      <div>${s.name}</div>
+      <div style="font-size:10px;color:${unlocked ? '#7f7' : '#f77'}">${unlocked ? 'Открыт' : '🔒'}</div>
+    `;
+    if (unlocked) {
+      card.onclick = () => { state.skin = i; showSkins(); };
+    }
+    grid.appendChild(card);
+  });
+  document.getElementById('skinModal').classList.remove('hidden');
+}
+function closeSkins() {
+  document.getElementById('skinModal').classList.add('hidden');
+}
+
+function openChest() {
+  if (state.golden < 5) return;
+  state.golden -= 5;
+  const locked = SKINS.map((_, i) => i).filter(i => !state.unlocked.includes(i));
+  if (locked.length === 0) {
+    toast('Все скины уже открыты! 🎉');
+  } else {
+    const pick = locked[Math.floor(Math.random() * locked.length)];
+    state.unlocked.push(pick);
+    state.skin = pick;
+    toast('Открыт скин: ' + SKINS[pick].name + '! 🎁');
+  }
+  updateHUD();
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+updateHUD();
+</script>
+</body>
+</html>
