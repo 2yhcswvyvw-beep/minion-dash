@@ -35,10 +35,6 @@
   input[type="text"] { padding: 12px 16px; border-radius: 12px; border: 2px solid #00ffe055; background: #1e1e3a; color: #fff; font-size: 16px; outline: none; text-align: center; width: 220px; margin-bottom: 12px; }
   input[type="text"]:focus { border-color: #00ffe0; box-shadow: 0 0 12px #00ffe044; }
 
-  #chestBtn { position: absolute; bottom: 16px; right: 16px; z-index: 15; display: none; }
-  #chestBtn.show { display: block; }
-  #chestBtn .btn { font-size: 14px; padding: 11px 20px; }
-
   .skin-modal { position: absolute; inset: 0; background: rgba(8,8,25,0.92); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(4px); overflow-y: auto; }
   .skin-modal.hidden { display: none; }
   .skin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0; }
@@ -105,8 +101,6 @@
       <div class="hud-box" style="margin-top:5px;">🏆 <span id="bestHud">0</span></div>
     </div>
   </div>
-
-  <button id="chestBtn" class="btn" onclick="openChest()">🎁 Открыть ящик</button>
 
   <div id="overlay"></div>
 
@@ -355,7 +349,6 @@ function startGame() {
   state.gruTimer = 4; state.gruShow = 0;
   state.time = 0; state.joyTimer = 0; state.slowTimer = 0; state.hitFlash = 0;
   document.getElementById('overlay').classList.add('hidden');
-  document.getElementById('chestBtn').classList.remove('show');
   updateHUD();
 }
 
@@ -365,11 +358,18 @@ function updateHUD() {
   document.getElementById('golden').textContent = state.golden;
   document.getElementById('lives').textContent = '❤️'.repeat(state.lives) + '🖤'.repeat(3 - state.lives);
   document.getElementById('bestHud').textContent = state.best;
-  document.getElementById('chestBtn').classList.toggle('show', state.golden >= 5);
 }
 
 function update(dt) {
   if (!state.running) return;
+
+  // Если радуемся — стоим на месте, ничего не движется и не бьёт
+  if (state.joyTimer > 0) {
+    state.joyTimer -= dt;
+    if (state.joyTimer > 0 && Math.random() < 0.4) spawnLike();
+    return;
+  }
+
   state.time += dt;
 
   const accel = state.time < 25 ? 0.02 : 0.04;
@@ -396,12 +396,11 @@ function update(dt) {
   }
   if (state.invuln > 0) state.invuln -= dt;
   if (state.hitFlash > 0) state.hitFlash -= dt;
-  if (state.joyTimer > 0) state.joyTimer -= dt;
 
   state.spawnTimer -= dt;
   if (state.spawnTimer <= 0) {
     spawnObject();
-    state.spawnTimer = Math.max(0.55, 1.1 - state.speed * 0.06);
+    state.spawnTimer = Math.max(0.35, 1.0 - state.speed * 0.05);
   }
 
   state.gruTimer -= dt;
@@ -421,10 +420,8 @@ function update(dt) {
     const py = H - 140 + state.playerY;
     const pTop = py - (state.sliding ? 22 : 60);
     const pBottom = py + 6;
-
     const ox = laneX()[o.lane];
 
-    // Сбор бананов
     if (o.type === 'banana' || o.type === 'golden') {
       if (Math.abs(ox - px) < 42 && o.y > pTop - 20 && o.y < pBottom + 20) {
         if (o.type === 'banana') { state.bananas++; state.score += 10; }
@@ -437,24 +434,19 @@ function update(dt) {
     } else if (o.type === 'obstacle') {
       if (o.passed) continue;
       if (o.y > H - 140 + 40) { o.passed = true; continue; }
-      // Столкновение: только если по X совпадает с полосой И по Y на уровне игрока
       if (state.invuln <= 0 && Math.abs(ox - px) < 38) {
         const hitY = o.y;
         if (o.kind === 'low') {
-          // ящик: нужно перепрыгнуть (высота 50)
           if (hitY > pTop && hitY < pBottom && state.playerY > -10) hit();
         } else if (o.kind === 'high') {
-          // труба: нужно подкатиться
           if (!state.sliding && hitY > pTop && hitY < pBottom) hit();
         } else if (o.kind === 'peel') {
-          // шкурка: замедление
           if (hitY > pBottom - 20 && hitY < pBottom + 20) {
             state.slowTimer = 1.4;
             o.passed = true;
             burst(ox, py, '#ffe066');
           }
         } else {
-          // робот: сменить полосу
           if (hitY > pTop && hitY < pBottom) hit();
         }
       }
@@ -466,8 +458,6 @@ function update(dt) {
     p.x += p.vx * dt * 60; p.y += p.vy * dt * 60; p.life -= dt;
     if (p.life <= 0) state.particles.splice(i, 1);
   }
-
-  if (state.joyTimer > 0 && Math.random() < 0.4) spawnLike();
 }
 
 let likes = [];
@@ -505,17 +495,27 @@ function gameOver() {
 
   const ov = document.getElementById('overlay');
   ov.classList.remove('hidden');
-  ov.innerHTML = `
-    <div class="game-title" style="font-size:34px;">GAME OVER</div>
-    <p>Игрок: <b style="color:#ffd93d">${escapeHtml(state.playerName || 'Гость')}</b><br>
-    Очки: <b style="color:#ffd93d">${finalScore}</b><br>
-    Бананов: ${state.bananas} · Золотых: ${state.golden}<br>
-    Рекорд: ${state.best}</p>
-    <button class="btn" onclick="startGame()">Ещё раз</button>
-    <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
-    <button class="btn secondary" onclick="showStartScreen()">Меню</button>
-    <button class="btn secondary" onclick="showSkins()">Скины</button>
-  `;
+
+  // Если есть 5⭐ — обязательно предлагаем открыть кейс
+  if (state.golden >= 5) {
+    ov.innerHTML = `
+      <div class="game-title" style="font-size:34px;">ПОЗДРАВЛЯЮ!</div>
+      <p>Ты собрал <b style="color:#ffd93d">${state.golden}</b> ⭐! Можно открыть кейс!</p>
+      <button class="btn" onclick="openChest()">🎁 Открыть кейс</button>
+    `;
+  } else {
+    ov.innerHTML = `
+      <div class="game-title" style="font-size:34px;">GAME OVER</div>
+      <p>Игрок: <b style="color:#ffd93d">${escapeHtml(state.playerName || 'Гость')}</b><br>
+      Очки: <b style="color:#ffd93d">${finalScore}</b><br>
+      Бананов: ${state.bananas} · Золотых: ${state.golden}<br>
+      Рекорд: ${state.best}</p>
+      <button class="btn" onclick="startGame()">Ещё раз</button>
+      <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
+      <button class="btn secondary" onclick="showStartScreen()">Меню</button>
+      <button class="btn secondary" onclick="showSkins()">Скины</button>
+    `;
+  }
 }
 
 function spawnObject() {
@@ -524,7 +524,7 @@ function spawnObject() {
   if (r < 0.5) {
     const count = 1 + Math.floor(Math.random() * 2);
     for (let i = 0; i < count; i++) {
-      state.objects.push({ type: Math.random() < 0.07 ? 'golden' : 'banana', lane, y: -40 - i * 45 });
+      state.objects.push({ type: Math.random() < 0.12 ? 'golden' : 'banana', lane, y: -40 - i * 45 });
     }
   } else {
     const kinds = ['low', 'high', 'normal', 'peel'];
@@ -954,6 +954,20 @@ function openChest() {
 
 function closeChest() {
   document.getElementById('chestOverlay').classList.add('hidden');
+  // После закрытия кейса — показываем меню «Ещё раз / Меню / Топ-15»
+  const ov = document.getElementById('overlay');
+  ov.classList.remove('hidden');
+  ov.innerHTML = `
+    <div class="game-title" style="font-size:34px;">GAME OVER</div>
+    <p>Игрок: <b style="color:#ffd93d">${escapeHtml(state.playerName || 'Гость')}</b><br>
+    Очки: <b style="color:#ffd93d">${Math.floor(state.score)}</b><br>
+    Бананов: ${state.bananas} · Золотых: ${state.golden}<br>
+    Рекорд: ${state.best}</p>
+    <button class="btn" onclick="startGame()">Ещё раз</button>
+    <button class="btn secondary" onclick="showStats()">🏆 Топ-15</button>
+    <button class="btn secondary" onclick="showStartScreen()">Меню</button>
+    <button class="btn secondary" onclick="showSkins()">Скины</button>
+  `;
 }
 
 function spawnConfetti() {
@@ -1009,6 +1023,7 @@ function renderStatsList(list, sourceLabel) {
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+
 async function loadGlobalStats() {
   const status = document.getElementById('statsStatus');
   status.textContent = 'Загрузка общей таблицы...';
