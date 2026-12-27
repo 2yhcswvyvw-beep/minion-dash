@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Minion Dash</title>
+<title>Minion Dash 3D</title>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@800&display=swap" rel="stylesheet">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; overflow: hidden; background: #0d0d24; font-family: 'Segoe UI', Arial, sans-serif; }
-  #game { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #12122a; touch-action: none; }
+  #game { position: relative; width: 100vw; height: 100vh; overflow: hidden; touch-action: none; }
   canvas { display: block; width: 100%; height: 100%; }
 
   .hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10; }
-  .hud-box { background: rgba(10,10,25,0.65); color: #fff; padding: 7px 12px; border-radius: 12px; font-size: 14px; font-weight: 700; backdrop-filter: blur(6px); border: 1px solid rgba(0,255,220,0.15); }
+  .hud-box { background: rgba(10,10,25,0.65); color: #fff; padding: 7px 12px; border-radius: 12px; font-size: 14px; font-weight: 700; backdrop-filter: blur(6px); border: 1px solid rgba(0,255,220,0.2); }
   .hud-box span { color: #ffd93d; }
   .lives { font-size: 18px; letter-spacing: 1px; }
 
@@ -91,7 +91,7 @@
 </head>
 <body>
 <div id="game">
-  <canvas id="canvas"></canvas>
+  <canvas id="scene"></canvas>
 
   <div class="hud">
     <div>
@@ -147,6 +147,7 @@
   <div id="toast"></div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 // ====== SUPABASE ======
 const SUPABASE_URL = 'https://uvjanbloutknostzatqu.supabase.co';
@@ -221,37 +222,41 @@ function saveLocalStat(entry) {
 let state = {
   running: false, over: false,
   score: 0, bananas: 0, golden: 0, lives: 3,
-  speed: 3.5, baseSpeed: 3.5, distance: 0,
-  playerLane: 1, playerX: 0, playerY: 0, vy: 0,
+  speed: 14, baseSpeed: 14,
+  playerLane: 1,
+  playerX: 0, targetX: 0,
+  playerY: 0, vy: 0,
   jumping: false, sliding: false, slideTimer: 0,
-  invuln: 0, objects: [], particles: [],
-  spawnTimer: 0.8, goldenTimer: 0,
-  gruTimer: 0, gruSay: '', gruShow: 0,
-  toastTimer: 0, skin: 0,
+  invuln: 0,
+  objects: [],
+  spawnTimer: 0.9,
+  gruTimer: 4, gruShow: 0, gruSay: '',
+  toastTimer: 0,
+  skin: 0,
   unlocked: JSON.parse(localStorage.getItem('minionDashUnlocked') || '[0]'),
   playerName: localStorage.getItem('minionDashName') || '',
   best: parseInt(localStorage.getItem('minionDashBest') || '0'),
   time: 0,
   joyTimer: 0,
-  joyAngle: 0,
-  joyPhase: 0,
   slowTimer: 0,
-  hitTimer: 0,
+  hitFlash: 0,
 };
 
+const LANE_POS = [-2.2, 0, 2.2]; // уже полосы
+
 const SKINS = [
-  { name: 'Классика', body: '#3a5fcd', hat: null },
-  { name: 'Повар', body: '#f5f5f5', hat: 'chef' },
-  { name: 'Космонавт', body: '#c8c8d0', hat: 'helmet' },
-  { name: 'Пират', body: '#242424', hat: 'pirate' },
-  { name: 'Супергерой', body: '#e63946', hat: 'cape' },
-  { name: 'Злодей', body: '#151515', hat: 'monocle' },
-  { name: 'Банан', body: '#f5d000', hat: 'banana' },
-  { name: 'Робот', body: '#7a8a9a', hat: 'robot' },
-  { name: 'Ниндзя', body: '#1a1a2e', hat: 'ninja' },
-  { name: 'Ковбой', body: '#8b5a2b', hat: 'cowboy' },
-  { name: 'Рыцарь', body: '#6a7a9a', hat: 'knight' },
-  { name: 'Снеговик', body: '#e8f0ff', hat: 'snowman' },
+  { name: 'Классика', body: 0x3a5fcd, hat: null },
+  { name: 'Повар', body: 0xf5f5f5, hat: 'chef' },
+  { name: 'Космонавт', body: 0xc8c8d0, hat: 'helmet' },
+  { name: 'Пират', body: 0x242424, hat: 'pirate' },
+  { name: 'Супергерой', body: 0xe63946, hat: 'cape' },
+  { name: 'Злодей', body: 0x151515, hat: 'monocle' },
+  { name: 'Банан', body: 0xf5d000, hat: 'banana' },
+  { name: 'Робот', body: 0x7a8a9a, hat: 'robot' },
+  { name: 'Ниндзя', body: 0x1a1a2e, hat: 'ninja' },
+  { name: 'Ковбой', body: 0x8b5a2b, hat: 'cowboy' },
+  { name: 'Рыцарь', body: 0x6a7a9a, hat: 'knight' },
+  { name: 'Снеговик', body: 0xe8f0ff, hat: 'snowman' },
 ];
 
 const GRU_PHRASES = [
@@ -260,16 +265,291 @@ const GRU_PHRASES = [
   'Этот аппарат стоил миллион!', 'Ну всё, ты доигрался!'
 ];
 
-// ====== CANVAS ======
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-let W, H;
-function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
-window.addEventListener('resize', resize); resize();
+// ====== THREE.JS СЦЕНА ======
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-const LANES = 3;
-const laneBottomX = () => [W * 0.2, W * 0.5, W * 0.8];
-const laneTopX = () => [W * 0.35, W * 0.5, W * 0.65];
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a20);
+scene.fog = new THREE.Fog(0x0a0a20, 18, 55);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 5.2, 8.5);
+camera.lookAt(0, 1.5, -6);
+
+function onResize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', onResize);
+
+// Свет
+const ambient = new THREE.AmbientLight(0x6a7aff, 0.55);
+scene.add(ambient);
+const mainLight = new THREE.DirectionalLight(0xffffff, 0.9);
+mainLight.position.set(4, 12, 6);
+mainLight.castShadow = true;
+mainLight.shadow.mapSize.set(1024, 1024);
+scene.add(mainLight);
+
+const tealLight1 = new THREE.PointLight(0x00ffcc, 1.2, 20);
+tealLight1.position.set(-4, 3, -5);
+scene.add(tealLight1);
+const tealLight2 = new THREE.PointLight(0x00ffcc, 1.2, 20);
+tealLight2.position.set(4, 3, -5);
+scene.add(tealLight2);
+const purpleLight = new THREE.PointLight(0xaa55ff, 1.0, 25);
+purpleLight.position.set(0, 4, -12);
+scene.add(purpleLight);
+
+// ====== МИР ======
+const world = new THREE.Group();
+scene.add(world);
+
+// Пол — металлические плиты
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x1a1a44, roughness: 0.45, metalness: 0.7 });
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 200), floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.z = -70;
+floor.receiveShadow = true;
+world.add(floor);
+
+// Разметка полос (бирюзовые линии)
+const lineMat = new THREE.MeshBasicMaterial({ color: 0x00ffcc });
+[-1.1, 1.1].forEach(x => {
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 200), lineMat);
+  line.rotation.x = -Math.PI / 2;
+  line.position.set(x, 0.02, -70);
+  world.add(line);
+});
+
+// Боковые стены
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x16163a, roughness: 0.7, metalness: 0.4 });
+const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 8, 200), wallMat);
+leftWall.position.set(-6.5, 4, -70);
+world.add(leftWall);
+const rightWall = leftWall.clone();
+rightWall.position.x = 6.5;
+world.add(rightWall);
+
+// Трубы под потолком
+const pipeMat = new THREE.MeshStandardMaterial({ color: 0x55558a, roughness: 0.4, metalness: 0.8 });
+for (let i = 0; i < 8; i++) {
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 200, 10), pipeMat);
+  pipe.rotation.x = Math.PI / 2;
+  pipe.position.set(-5 + i * 1.4, 7.5, -70);
+  world.add(pipe);
+}
+
+// Бирюзовая подсветка на стенах (полосы)
+const glowMat = new THREE.MeshBasicMaterial({ color: 0x00ffcc });
+[-6.3, 6.3].forEach(x => {
+  const glowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 200), glowMat);
+  glowStrip.position.set(x, 2.2, -70);
+  world.add(glowStrip);
+});
+
+// Детали на стенах: панели
+const panelMat = new THREE.MeshStandardMaterial({ color: 0x222255, roughness: 0.6, metalness: 0.5 });
+for (let i = 0; i < 20; i++) {
+  const z = -i * 8;
+  [-6.15, 6.15].forEach(x => {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.15, 3, 4), panelMat);
+    panel.position.set(x, 4, z);
+    world.add(panel);
+    // бирюзовая лампочка на панели
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.3, 0.6), glowMat);
+    lamp.position.set(x * 0.99, 5.2, z);
+    world.add(lamp);
+  });
+}
+
+// ====== МИНЬОН ======
+const minion = new THREE.Group();
+scene.add(minion);
+
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3a5fcd, roughness: 0.6, metalness: 0.1 });
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.5, metalness: 0.05 });
+const goggleMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.3, metalness: 0.8 });
+const lensMat = new THREE.MeshStandardMaterial({ color: 0x9ad4ff, roughness: 0.1, metalness: 0.9, emissive: 0x224466 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+
+// Тело (капсула-комбинезон)
+const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 1.1, 16), bodyMat);
+body.position.y = 0.75;
+body.castShadow = true;
+minion.add(body);
+
+// Голова (сфера)
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.65, 20, 16), skinMat);
+head.position.y = 1.65;
+head.castShadow = true;
+minion.add(head);
+
+// Очки — 2 оправы + линзы
+const goggleL = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.06, 10, 16), goggleMat);
+goggleL.position.set(-0.22, 1.75, -0.56);
+minion.add(goggleL);
+const goggleR = goggleL.clone();
+goggleR.position.x = 0.22;
+minion.add(goggleR);
+const lensL = new THREE.Mesh(new THREE.CircleGeometry(0.17, 16), lensMat);
+lensL.position.set(-0.22, 1.75, -0.62);
+minion.add(lensL);
+const lensR = lensL.clone();
+lensR.position.x = 0.22;
+minion.add(lensR);
+
+// Ремешок очков
+const strap = new THREE.Mesh(new THREE.TorusGeometry(0.63, 0.04, 8, 24), goggleMat);
+strap.rotation.x = Math.PI / 2;
+strap.position.y = 1.75;
+minion.add(strap);
+
+// Ручки
+const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.7, 8), skinMat);
+armL.position.set(-0.68, 1.15, 0);
+armL.rotation.z = 0.5;
+minion.add(armL);
+const armR = armL.clone();
+armR.position.x = 0.68;
+armR.rotation.z = -0.5;
+minion.add(armR);
+
+// Ножки
+const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.45, 8), darkMat);
+legL.position.set(-0.22, 0.25, 0);
+minion.add(legL);
+const legR = legL.clone();
+legR.position.x = 0.22;
+minion.add(legR);
+
+// Тень под Миньоном
+const shadowDisc = new THREE.Mesh(
+  new THREE.CircleGeometry(0.6, 16),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 })
+);
+shadowDisc.rotation.x = -Math.PI / 2;
+shadowDisc.position.y = 0.02;
+scene.add(shadowDisc);
+
+// ====== ОБЪЕКТЫ ======
+function makeBanana(golden) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: golden ? 0xffcc00 : 0xffe066,
+    emissive: golden ? 0xaa7700 : 0x443300,
+    roughness: 0.4,
+    metalness: golden ? 0.7 : 0.1
+  });
+  const curve = new THREE.TorusGeometry(0.28, 0.1, 8, 16, Math.PI * 1.3);
+  const mesh = new THREE.Mesh(curve, mat);
+  mesh.rotation.z = Math.PI * 0.2;
+  mesh.castShadow = true;
+  g.add(mesh);
+  if (golden) {
+    const light = new THREE.PointLight(0xffcc00, 1.2, 5);
+    g.add(light);
+  }
+  return g;
+}
+
+function makeCrate() {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x9a6330, roughness: 0.8 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x6b4420, roughness: 0.9 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 1.3), woodMat);
+  base.position.y = 0.65;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+  // горизонтальные доски
+  for (let i = 0; i < 3; i++) {
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.12, 1.34), darkWood);
+    plank.position.y = 0.25 + i * 0.4;
+    g.add(plank);
+  }
+  // вертикальная планка
+  const vPlank = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.34, 1.34), darkWood);
+  vPlank.position.y = 0.65;
+  g.add(vPlank);
+  // бананы внутри
+  for (let i = 0; i < 2; i++) {
+    const b = makeBanana(false);
+    b.scale.set(0.7, 0.7, 0.7);
+    b.position.set(-0.3 + i * 0.6, 1.35, 0);
+    g.add(b);
+  }
+  return g;
+}
+
+function makePipeBarrier() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6a6a9a, roughness: 0.4, metalness: 0.8 });
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 3.2, 12), mat);
+  bar.rotation.z = Math.PI / 2;
+  bar.position.y = 1.8;
+  g.add(bar);
+  const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 3.0, 12), new THREE.MeshBasicMaterial({ color: 0x00ffcc }));
+  glow.rotation.z = Math.PI / 2;
+  glow.position.y = 1.8;
+  g.add(glow);
+  // опоры
+  [-1.5, 1.5].forEach(x => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.8, 8), mat);
+    post.position.set(x, 0.9, 0);
+    g.add(post);
+  });
+  return g;
+}
+
+function makeRobot() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x4a4a5a, roughness: 0.4, metalness: 0.7 });
+  const bodyR = new THREE.Mesh(new THREE.SphereGeometry(0.65, 16, 12), mat);
+  bodyR.position.y = 0.85;
+  bodyR.castShadow = true;
+  g.add(bodyR);
+  // глаза
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+  eye.position.set(0.25, 1.05, -0.55);
+  g.add(eye);
+  const eye2 = eye.clone();
+  eye2.material = new THREE.MeshBasicMaterial({ color: 0x00ffcc });
+  eye2.position.x = -0.25;
+  g.add(eye2);
+  // антенна
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 6), mat);
+  ant.position.y = 1.55;
+  g.add(ant);
+  const antBall = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd93d }));
+  antBall.position.y = 1.85;
+  g.add(antBall);
+  return g;
+}
+
+function makePeel() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffe066, roughness: 0.5 });
+  const base = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), mat);
+  base.scale.set(1, 0.35, 1);
+  base.position.y = 0.12;
+  g.add(base);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const flap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 6), mat);
+    flap.position.set(Math.cos(a) * 0.25, 0.25, Math.sin(a) * 0.25);
+    flap.rotation.z = Math.cos(a) * 0.8;
+    flap.rotation.x = Math.sin(a) * 0.8;
+    g.add(flap);
+  }
+  return g;
+}
 
 // ====== ВВОД ======
 let touchStart = null;
@@ -299,15 +579,18 @@ canvas.addEventListener('touchend', e => {
 
 function moveLane(dir) {
   if (state.sliding || state.joyTimer > 0) return;
-  state.playerLane = Math.max(0, Math.min(LANES-1, state.playerLane + dir));
+  state.playerLane = Math.max(0, Math.min(2, state.playerLane + dir));
+  state.targetX = LANE_POS[state.playerLane];
 }
 function doJump() {
   if (state.jumping || state.sliding || state.joyTimer > 0) return;
-  state.jumping = true; state.vy = -11; state.playerY = 0;
+  state.jumping = true;
+  state.vy = 9;
 }
 function doSlide() {
   if (state.sliding || state.jumping || state.joyTimer > 0) return;
-  state.sliding = true; state.slideTimer = 0.55;
+  state.sliding = true;
+  state.slideTimer = 0.55;
 }
 
 // ====== МЕНЮ ======
@@ -317,7 +600,7 @@ function showStartScreen() {
   const hasName = !!state.playerName;
   ov.innerHTML = `
     <div class="game-title">MINION DASH</div>
-    <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по лаборатории, собирая бананы.</p>
+    <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по 3D-лаборатории.</p>
     ${hasName ? `
       <p style="color:#ffd93d; font-weight:800;">Игрок: ${escapeHtml(state.playerName)}</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
@@ -352,15 +635,19 @@ function submitName() {
 function startGame() {
   state.running = true; state.over = false;
   state.score = 0; state.bananas = 0; state.golden = 0; state.lives = 3;
-  state.speed = 3.5; state.baseSpeed = 3.5; state.distance = 0;
+  state.speed = 14; state.baseSpeed = 14;
   state.playerLane = 1;
-  state.playerX = W * 0.5;
+  state.playerX = 0; state.targetX = 0;
   state.playerY = 0; state.vy = 0; state.jumping = false;
   state.sliding = false; state.slideTimer = 0; state.invuln = 2;
-  state.objects = []; state.particles = []; state.spawnTimer = 0.9;
-  state.goldenTimer = 4;
+  state.time = 0; state.joyTimer = 0; state.slowTimer = 0; state.hitFlash = 0;
+
+  // очистить объекты
+  for (const o of state.objects) world.remove(o.mesh);
+  state.objects = [];
+  state.spawnTimer = 0.9;
   state.gruTimer = 4; state.gruShow = 0;
-  state.time = 0; state.joyTimer = 0; state.slowTimer = 0; state.hitTimer = 0;
+
   document.getElementById('overlay').classList.add('hidden');
   document.getElementById('chestBtn').classList.remove('show');
   updateHUD();
@@ -375,59 +662,79 @@ function updateHUD() {
   document.getElementById('chestBtn').classList.toggle('show', state.golden >= 5);
 }
 
-// ====== ПЕРСПЕКТИВА ======
-const HORIZON_Y = () => H * 0.42;
-function project(lane, depth) {
-  // depth: 0 — далеко (у горизонта), 1 — близко (внизу)
-  const y = HORIZON_Y() + (H - HORIZON_Y()) * depth;
-  const x = laneTopX()[lane] + (laneBottomX()[lane] - laneTopX()[lane]) * depth;
-  return { x, y, scale: 0.25 + 0.75 * depth };
-}
-
 // ====== ОБНОВЛЕНИЕ ======
 function update(dt) {
   if (!state.running) return;
   state.time += dt;
 
   // Плавное ускорение: первые 25 сек медленно, потом постепенно
-  const accel = state.time < 25 ? 0.015 : 0.03;
+  const accel = state.time < 25 ? 0.08 : 0.14;
   state.baseSpeed += accel * dt;
   let targetSpeed = state.baseSpeed;
-  if (state.slowTimer > 0) { state.slowTimer -= dt; targetSpeed *= 0.45; }
+  if (state.slowTimer > 0) { state.slowTimer -= dt; targetSpeed *= 0.5; }
   state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 3);
 
-  const move = state.speed * dt * 60;
-  state.distance += move;
-  state.score += dt * state.speed * 2;
+  const move = state.speed * dt;
+  state.score += move * 2.2;
 
-  // Плавное движение по X (внизу экрана)
-  const targetX = laneBottomX()[state.playerLane];
-  state.playerX += (targetX - state.playerX) * Math.min(1, dt * 12);
+  // Плавное движение по X
+  state.playerX += (state.targetX - state.playerX) * Math.min(1, dt * 12);
+  minion.position.x = state.playerX;
 
+  // Прыжок
   if (state.jumping) {
-    state.vy += 30 * dt;
-    state.playerY += state.vy;
-    if (state.playerY >= 0) { state.playerY = 0; state.vy = 0; state.jumping = false; }
+    state.playerY += state.vy * dt;
+    state.vy -= 22 * dt;
+    if (state.playerY <= 0) {
+      state.playerY = 0; state.vy = 0; state.jumping = false;
+    }
   }
+  minion.position.y = state.playerY;
+
+  // Подкат
   if (state.sliding) {
     state.slideTimer -= dt;
     if (state.slideTimer <= 0) state.sliding = false;
   }
-  if (state.invuln > 0) state.invuln -= dt;
-  if (state.hitTimer > 0) state.hitTimer -= dt;
+  minion.scale.y = state.sliding ? 0.55 : 1;
 
-  // Радость от золотого банана
+  if (state.invuln > 0) state.invuln -= dt;
+  if (state.hitFlash > 0) state.hitFlash -= dt;
+  if (state.joyTimer > 0) state.joyTimer -= dt;
+
+  // Анимация бега
+  const runPhase = Math.sin(state.time * 18);
+  legL.rotation.x = runPhase * 0.7;
+  legR.rotation.x = -runPhase * 0.7;
+  armL.rotation.x = -runPhase * 0.5;
+  armR.rotation.x = runPhase * 0.5;
+
+  // Радость — разворот передом и подпрыгивание
   if (state.joyTimer > 0) {
-    state.joyTimer -= dt;
-    if (state.joyTimer <= 0) state.joyAngle = 0;
+    minion.rotation.y = Math.PI * Math.min(1, (1.4 - state.joyTimer) * 2.5);
+    minion.position.y = Math.sin((1.4 - state.joyTimer) * 4) * 0.6;
+  } else {
+    minion.rotation.y *= 0.8;
+    if (minion.rotation.y < 0.02) minion.rotation.y = 0;
   }
 
+  // Тень
+  shadowDisc.position.x = state.playerX;
+  shadowDisc.position.z = 0;
+  shadowDisc.scale.setScalar(1 - state.playerY * 0.15);
+
+  // Камера
+  camera.position.x += (state.playerX * 0.35 - camera.position.x) * Math.min(1, dt * 3);
+  camera.lookAt(state.playerX * 0.25, 1.8, -6);
+
+  // Спавн
   state.spawnTimer -= dt;
   if (state.spawnTimer <= 0) {
     spawnObject();
-    state.spawnTimer = Math.max(0.55, 1.1 - state.speed * 0.06);
+    state.spawnTimer = Math.max(0.45, 0.95 - state.speed * 0.025);
   }
 
+  // Грю
   state.gruTimer -= dt;
   if (state.gruTimer <= 0) {
     state.gruShow = 2.5;
@@ -436,82 +743,75 @@ function update(dt) {
   }
   if (state.gruShow > 0) state.gruShow -= dt;
 
-  // Объекты: depth от 0 (далеко) до 1 (у игрока)
+  // Объекты
   for (let i = state.objects.length - 1; i >= 0; i--) {
     const o = state.objects[i];
-    o.depth += (move / (H - HORIZON_Y())) * 0.9;
-    if (o.depth > 1.15) { state.objects.splice(i, 1); continue; }
+    o.mesh.position.z += move;
+    if (o.mesh.position.z > 4) {
+      world.remove(o.mesh);
+      state.objects.splice(i, 1);
+      continue;
+    }
 
-    if (o.depth < 0.75) continue; // взаимодействие только у игрока
+    // столкновение: объект на уровне игрока (z около 0)
+    const dz = Math.abs(o.mesh.position.z - 0);
+    if (dz > 0.75) continue;
 
-    const proj = project(o.lane, 1);
-    const px = state.playerX;
-    const py = H - 140 + state.playerY;
-    const pTop = py - (state.sliding ? 22 : 60);
-    const pBottom = py + 6;
+    // X-координата объекта = центр полосы, X игрока = playerX
+    const dx = Math.abs(o.mesh.position.x - state.playerX);
 
     if (o.type === 'banana' || o.type === 'golden') {
-      if (Math.abs(proj.x - px) < 45 && Math.abs(proj.y - (py - 20)) < 90) {
+      if (dx < 0.85) {
         if (o.type === 'banana') { state.bananas++; state.score += 10; }
-        else {
-          state.golden++; state.score += 50;
-          startJoy();
-        }
-        burst(proj.x, py - 30, o.type === 'golden' ? '#ffd93d' : '#ffe066');
+        else { state.golden++; state.score += 50; state.joyTimer = 1.4; }
+        world.remove(o.mesh);
         state.objects.splice(i, 1);
         updateHUD();
         continue;
       }
     } else if (o.type === 'obstacle') {
       if (o.passed) continue;
-      if (state.invuln <= 0 && Math.abs(proj.x - px) < 40) {
-        if (o.kind === 'low') { if (pBottom > py - 50 && pTop < py + 6) hit(); }
-        else if (o.kind === 'high') { if (!state.sliding && pTop < py - 30) hit(); }
-        else if (o.kind === 'peel') {
-          if (pBottom > py - 10 && pTop < py + 6) {
+      if (o.mesh.position.z > 1.2) { o.passed = true; continue; }
+      if (state.invuln <= 0 && dx < 0.8) {
+        if (o.kind === 'low') {
+          // ящик: перепрыгнуть
+          if (state.playerY < 1.1) hit();
+        } else if (o.kind === 'high') {
+          // труба: подкат
+          if (!state.sliding) hit();
+        } else if (o.kind === 'peel') {
+          // шкурка: замедление
+          if (state.playerY < 0.4) {
             state.slowTimer = 1.4;
             o.passed = true;
-            burst(proj.x, py, '#ffe066');
           }
-        } else { if (pBottom > py - 50 && pTop < py + 6) hit(); }
+        } else {
+          // робот: сменить полосу
+          if (state.playerY < 1.0) hit();
+        }
       }
     }
   }
 
-  for (let i = state.particles.length - 1; i >= 0; i--) {
-    const p = state.particles[i];
-    p.x += p.vx * dt * 60; p.y += p.vy * dt * 60; p.life -= dt;
-    if (p.life <= 0) state.particles.splice(i, 1);
+  // Грю на фоне
+  if (state.gruShow > 0) {
+    gruSprite.visible = true;
+    gruSprite.material.opacity = Math.min(1, state.gruShow / 0.5);
+    gruSprite.position.x = 5.2;
+    gruSprite.position.y = 4.2;
+    gruSprite.position.z = -10;
+    drawGruText(state.gruSay);
+  } else {
+    gruSprite.visible = false;
   }
-
-  // Лайки при радости
-  if (state.joyTimer > 0 && Math.random() < 0.4) {
-    spawnLike();
-  }
-}
-
-function startJoy() {
-  state.joyTimer = 1.4;
-  state.joyPhase = 0;
-}
-
-let likes = [];
-function spawnLike() {
-  likes.push({
-    x: state.playerX + (Math.random() - 0.5) * 80,
-    y: H - 200 + state.playerY - Math.random() * 30,
-    vy: -2 - Math.random() * 2,
-    life: 1.2,
-    text: ['❤️','👍','😍','🔥','⭐'][Math.floor(Math.random()*5)]
-  });
 }
 
 function hit() {
   if (state.invuln > 0 || state.over) return;
   state.lives--;
   state.invuln = 2.5;
-  state.hitTimer = 0.3;
-  state.baseSpeed = Math.max(3.5, state.baseSpeed - 0.8);
+  state.hitFlash = 0.3;
+  state.baseSpeed = Math.max(12, state.baseSpeed - 2);
   updateHUD();
   if (state.lives <= 0) gameOver();
 }
@@ -544,397 +844,76 @@ function gameOver() {
 }
 
 function spawnObject() {
-  const lane = Math.floor(Math.random() * LANES);
+  const lane = Math.floor(Math.random() * 3);
   const r = Math.random();
-  // золотые реже: ~7%
   if (r < 0.45) {
     const count = 1 + Math.floor(Math.random() * 2);
     for (let i = 0; i < count; i++) {
-      state.objects.push({ type: Math.random() < 0.07 ? 'golden' : 'banana', lane, depth: -0.05 - i * 0.06 });
+      const golden = Math.random() < 0.07;
+      const mesh = makeBanana(golden);
+      mesh.position.set(LANE_POS[lane], 1.0, -45 - i * 2.5);
+      world.add(mesh);
+      state.objects.push({ type: golden ? 'golden' : 'banana', mesh, lane });
     }
   } else {
     const kinds = ['low', 'high', 'normal', 'peel'];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
-    state.objects.push({ type: 'obstacle', kind, lane, depth: -0.05, passed: false });
+    let mesh;
+    if (kind === 'low') mesh = makeCrate();
+    else if (kind === 'high') mesh = makePipeBarrier();
+    else if (kind === 'peel') mesh = makePeel();
+    else mesh = makeRobot();
+    mesh.position.set(LANE_POS[lane], 0, -45);
+    world.add(mesh);
+    state.objects.push({ type: 'obstacle', kind, mesh, lane, passed: false });
   }
 }
 
-function burst(x, y, color) {
-  for (let i = 0; i < 8; i++) {
-    state.particles.push({ x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8, life: 0.5, color, size: 3 + Math.random() * 3 });
-  }
+// ====== ГРЮ (спрайт) ======
+const gruCanvas = document.createElement('canvas');
+gruCanvas.width = 256; gruCanvas.height = 256;
+const gruCtx = gruCanvas.getContext('2d');
+const gruTexture = new THREE.CanvasTexture(gruCanvas);
+const gruSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: gruTexture, transparent: true }));
+gruSprite.scale.set(5, 5, 1);
+gruSprite.visible = false;
+scene.add(gruSprite);
+
+function drawGruText(text) {
+  gruCtx.clearRect(0, 0, 256, 256);
+  // силуэт Грю
+  gruCtx.fillStyle = '#111';
+  gruCtx.beginPath();
+  gruCtx.ellipse(128, 190, 28, 55, 0, 0, Math.PI * 2);
+  gruCtx.fill();
+  gruCtx.beginPath();
+  gruCtx.arc(128, 115, 24, 0, Math.PI * 2);
+  gruCtx.fill();
+  gruCtx.beginPath();
+  gruCtx.moveTo(122, 112); gruCtx.lineTo(95, 118); gruCtx.lineTo(122, 124);
+  gruCtx.closePath(); gruCtx.fill();
+  // облачко
+  gruCtx.fillStyle = 'rgba(255,255,255,0.95)';
+  gruCtx.beginPath();
+  gruCtx.roundRect(20, 20, 216, 50, 12);
+  gruCtx.fill();
+  gruCtx.fillStyle = '#111';
+  gruCtx.font = 'bold 20px Arial';
+  gruCtx.textAlign = 'center';
+  gruCtx.fillText(text, 128, 52);
+  gruTexture.needsUpdate = true;
 }
 
-// ====== РЕНДЕР ======
-function render() {
-  // фон
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#10102a'); g.addColorStop(0.5, '#1a1a40'); g.addColorStop(1, '#0d0d24');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-
-  const horizon = HORIZON_Y();
-
-  // задняя стена с бирюзовым свечением
-  const bgGlow = ctx.createRadialGradient(W*0.5, horizon, 10, W*0.5, horizon, W*0.7);
-  bgGlow.addColorStop(0, 'rgba(0,255,220,0.18)');
-  bgGlow.addColorStop(1, 'rgba(0,255,220,0)');
-  ctx.fillStyle = bgGlow; ctx.fillRect(0, 0, W, horizon + 50);
-
-  // панели на задней стене
-  ctx.strokeStyle = 'rgba(100,180,220,0.15)'; ctx.lineWidth = 2;
-  for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, horizon); ctx.stroke(); }
-  for (let y = 0; y < horizon; y += 70) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-
-  // трубы под потолком
-  ctx.fillStyle = 'rgba(80,120,160,0.5)'; ctx.fillRect(0, H*0.08, W, 16);
-  ctx.fillStyle = 'rgba(0,255,220,0.35)'; ctx.fillRect(0, H*0.08, W, 4);
-  ctx.fillStyle = 'rgba(90,70,160,0.45)'; ctx.fillRect(0, H*0.16, W, 10);
-
-  // боковые стены в перспективе
-  const leftWall = [[0, 0], [W*0.3, horizon], [W*0.15, H], [0, H]];
-  ctx.fillStyle = 'rgba(30,30,70,0.9)';
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W*0.3, horizon); ctx.lineTo(W*0.15, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-  const rightWall = [[W, 0], [W*0.7, horizon], [W*0.85, H], [W, H]];
-  ctx.beginPath(); ctx.moveTo(W, 0); ctx.lineTo(W*0.7, horizon); ctx.lineTo(W*0.85, H); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
-
-  // блики на стенах
-  ctx.strokeStyle = 'rgba(0,255,220,0.25)'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(0, H*0.25); ctx.lineTo(W*0.3, horizon); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(W, H*0.25); ctx.lineTo(W*0.7, horizon); ctx.stroke();
-
-  // пол (трапеция)
-  ctx.fillStyle = '#1c1c44';
-  ctx.beginPath();
-  ctx.moveTo(W*0.3, horizon); ctx.lineTo(W*0.7, horizon); ctx.lineTo(W*0.95, H); ctx.lineTo(W*0.05, H); ctx.closePath(); ctx.fill();
-
-  // разметка полос на полу
-  ctx.strokeStyle = 'rgba(0,255,220,0.35)'; ctx.lineWidth = 2;
-  for (let i = 1; i < LANES; i++) {
-    const t = i / LANES;
-    const topX = W*0.3 + (W*0.4) * t;
-    const botX = W*0.05 + (W*0.9) * t;
-    ctx.beginPath(); ctx.moveTo(topX, horizon); ctx.lineTo(botX, H); ctx.stroke();
-  }
-
-  // горизонтальные линии (бегут навстречу)
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 2;
-  const offset = (state.distance * 0.5) % 60;
-  for (let i = 0; i < 12; i++) {
-    const d = ((i * 60 + offset) / (H - horizon));
-    const depth = 1 - d;
-    if (depth < 0 || depth > 1) continue;
-    const y = horizon + (H - horizon) * depth;
-    const halfW = (W*0.4 + (W*0.9 - W*0.4) * depth) / 2;
-    ctx.beginPath(); ctx.moveTo(W*0.5 - halfW, y); ctx.lineTo(W*0.5 + halfW, y); ctx.stroke();
-  }
-
-  // Грю на фоне (за стеной, у горизонта)
-  if (state.gruShow > 0) {
-    const alpha = Math.min(1, state.gruShow / 0.5);
-    ctx.save(); ctx.globalAlpha = alpha * 0.9;
-    const gx = W * 0.85, gy = horizon - 80;
-    ctx.fillStyle = '#080808';
-    ctx.beginPath(); ctx.ellipse(gx, gy + 40, 14, 34, 0, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.arc(gx, gy, 12, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(gx - 2, gy - 1); ctx.lineTo(gx - 14, gy + 2); ctx.lineTo(gx - 2, gy + 4); ctx.closePath(); ctx.fill();
-    ctx.font = 'bold 12px Arial';
-    const tw = ctx.measureText(state.gruSay).width + 18;
-    const bx = Math.min(W - tw - 6, gx - tw/2), by = gy - 55;
-    ctx.fillStyle = 'rgba(255,255,255,0.95)'; roundRect(bx, by, tw, 26, 8); ctx.fill();
-    ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(state.gruSay, bx + tw/2, by + 13);
-    ctx.restore();
-  }
-
-  // Объекты: сортируем по глубине (дальние сначала)
-  const objs = state.objects.slice().sort((a, b) => a.depth - b.depth);
-  for (const o of objs) {
-    if (o.depth < 0 || o.depth > 1.1) continue;
-    const depth = Math.min(1, o.depth);
-    const p = project(o.lane, depth);
-    const s = 0.25 + 0.75 * depth;
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.scale(s, s);
-    if (o.type === 'banana') drawBanana(0, -20, 14, '#ffe066', '#d9a800');
-    else if (o.type === 'golden') drawBanana(0, -20, 17, '#ffd93d', '#ffaa00', true);
-    else if (o.type === 'obstacle') drawObstacle3D(o.kind);
-    ctx.restore();
-  }
-
-  // частицы
-  for (const p of state.particles) {
-    ctx.globalAlpha = Math.max(0, p.life * 2); ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  // Игрок
-  if (state.running || !state.over) {
-    const px = state.playerX;
-    const py = H - 140 + state.playerY;
-    if (state.invuln > 0 && Math.floor(state.invuln * 10) % 2 === 0) ctx.globalAlpha = 0.45;
-    drawMinion3D(px, py, state.sliding, state.time);
-    ctx.globalAlpha = 1;
-  }
-
-  // Лайки
-  for (let i = likes.length - 1; i >= 0; i--) {
-    const l = likes[i];
-    l.y += l.vy; l.life -= 0.016;
-    if (l.life <= 0) { likes.splice(i, 1); continue; }
-    ctx.globalAlpha = Math.min(1, l.life * 2);
-    ctx.font = '22px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(l.text, l.x, l.y);
-  }
-  ctx.globalAlpha = 1;
+// ====== АНИМАЦИЯ ======
+let lastTime = 0;
+function animate(ts) {
+  const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+  lastTime = ts;
+  update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
 }
-
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function drawBanana(x, y, size, color, dark, glow) {
-  if (glow) { ctx.shadowColor = '#ffd93d'; ctx.shadowBlur = 18; }
-  const grd = ctx.createLinearGradient(x - size, y - size, x + size, y + size);
-  grd.addColorStop(0, '#fff3a0'); grd.addColorStop(0.5, color); grd.addColorStop(1, dark);
-  ctx.fillStyle = grd;
-  ctx.beginPath();
-  ctx.arc(x, y, size, 0.2 * Math.PI, 1.2 * Math.PI);
-  ctx.arc(x + size * 0.5, y, size * 0.8, 1.2 * Math.PI, 0.2 * Math.PI, true);
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = dark; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  ctx.beginPath(); ctx.arc(x - size*0.3, y - size*0.2, size*0.15, 0, Math.PI*2); ctx.fill();
-  ctx.shadowBlur = 0;
-}
-
-function drawObstacle3D(kind) {
-  if (kind === 'low') {
-    // ящик
-    ctx.fillStyle = '#8b5a2b';
-    roundRect(-24, -50, 48, 50, 6); ctx.fill();
-    ctx.fillStyle = '#a0703a'; ctx.fillRect(-24, -50, 48, 8);
-    ctx.strokeStyle = '#6b4420'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-24, -25); ctx.lineTo(24, -25); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, -50); ctx.lineTo(0, 0); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(-24, -50, 48, 3);
-  } else if (kind === 'high') {
-    // труба
-    ctx.fillStyle = '#6a6a9a';
-    roundRect(-58, -90, 116, 20, 10); ctx.fill();
-    ctx.fillStyle = '#9a9ac5'; ctx.fillRect(-58, -90, 116, 4);
-    ctx.fillStyle = '#4a4a7a'; ctx.fillRect(-42, -90, 8, 20); ctx.fillRect(34, -90, 8, 20);
-    ctx.fillStyle = 'rgba(0,255,220,0.3)'; ctx.fillRect(-50, -88, 100, 2);
-  } else if (kind === 'peel') {
-    // банановая шкурка
-    ctx.fillStyle = '#ffe066';
-    ctx.beginPath(); ctx.ellipse(0, -12, 22, 8, 0, 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = '#d9a800'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.strokeStyle = '#c9a800'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(-14, -12); ctx.lineTo(-22, -24); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(14, -12); ctx.lineTo(22, -24); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(0, -28); ctx.stroke();
-  } else {
-    // робот
-    ctx.fillStyle = '#4a4a5a';
-    ctx.beginPath(); ctx.arc(0, -32, 28, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = '#6a6a8a';
-    ctx.beginPath(); ctx.arc(-8, -40, 8, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = '#00ffe0';
-    ctx.beginPath(); ctx.arc(9, -34, 5, 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(0, -60); ctx.lineTo(0, -72); ctx.stroke();
-    ctx.fillStyle = '#ffd93d';
-    ctx.beginPath(); ctx.arc(0, -74, 4, 0, Math.PI*2); ctx.fill();
-  }
-}
-
-function drawMinion3D(x, y, sliding, t) {
-  const skin = SKINS[state.skin];
-  const scale = sliding ? 0.82 : 1;
-  const bodyH = sliding ? 26 : 42;
-  const headR = sliding ? 16 : 21;
-  const runPhase = Math.sin(t * 14);
-  const targetX = laneBottomX()[state.playerLane];
-  const tilt = Math.max(-0.22, Math.min(0.22, (targetX - x) / W * 2));
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-
-  // тень
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath(); ctx.ellipse(0, 6, 22 * scale, 7, 0, 0, Math.PI*2); ctx.fill();
-
-  // Если радость — показываем передом и крутимся
-  const joyful = state.joyTimer > 0;
-  const joyT = joyful ? state.joyTimer / 1.4 : 0;
-
-  if (joyful) {
-    // Прыжок и разворот передом
-    const jumpY = -Math.sin((1 - joyT) * Math.PI) * 60;
-    ctx.translate(0, jumpY);
-    ctx.rotate(Math.sin((1 - joyT) * Math.PI * 2) * 0.25);
-    drawMinionFront(0, 0, skin, headR, bodyH);
-    // сердечки вокруг
-    ctx.font = '20px Arial';
-    ctx.fillText('❤️', -30, -bodyH - headR * 2 - 10);
-    ctx.fillText('👍', 30, -bodyH - headR * 2 - 5);
-    ctx.restore();
-    return;
-  }
-
-  // Обычный вид сзади: ножки
-  ctx.fillStyle = '#222';
-  const legOffset = state.jumping ? 0 : runPhase * 5;
-  ctx.fillRect(-12, -6 + (state.jumping ? -4 : legOffset), 7, 10);
-  ctx.fillRect(5, -6 + (state.jumping ? -4 : -legOffset), 7, 10);
-
-  // тело (спина)
-  const bodyGrd = ctx.createLinearGradient(-18, -bodyH, 18, 0);
-  bodyGrd.addColorStop(0, lighten(skin.body, 25));
-  bodyGrd.addColorStop(0.5, skin.body);
-  bodyGrd.addColorStop(1, darken(skin.body, 25));
-  ctx.fillStyle = bodyGrd;
-  roundRect(-18 * scale, -bodyH - 6, 36 * scale, bodyH, 8); ctx.fill();
-
-  // лямки сзади
-  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-10, -bodyH - 6); ctx.lineTo(-8, -6); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(10, -bodyH - 6); ctx.lineTo(8, -6); ctx.stroke();
-
-  // ручки
-  ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  const armSwing = state.jumping ? -8 : runPhase * 6;
-  ctx.beginPath(); ctx.moveTo(-17, -bodyH + 4); ctx.lineTo(-25, -bodyH + 14 + armSwing); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(17, -bodyH + 4); ctx.lineTo(25, -bodyH + 14 - armSwing); ctx.stroke();
-
-  // голова сзади
-  const headGrd = ctx.createRadialGradient(-6, -bodyH - headR, 2, 0, -bodyH - headR, headR * 1.3);
-  headGrd.addColorStop(0, '#fff6b0'); headGrd.addColorStop(0.6, '#ffe066'); headGrd.addColorStop(1, '#e6c200');
-  ctx.fillStyle = headGrd;
-  ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#c9a800'; ctx.lineWidth = 1.5; ctx.stroke();
-
-  // ремешок очков сзади
-  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(-headR + 2, -bodyH - headR * 0.5 - 3); ctx.lineTo(headR - 2, -bodyH - headR * 0.5 - 3); ctx.stroke();
-
-  // головные уборы
-  drawHat(skin, 0, -bodyH, headR);
-
-  ctx.restore();
-}
-
-function drawMinionFront(x, y, skin, headR, bodyH) {
-  // передом (для радости)
-  ctx.fillStyle = '#222';
-  ctx.fillRect(-12, -6, 7, 10);
-  ctx.fillRect(5, -6, 7, 10);
-
-  const bodyGrd = ctx.createLinearGradient(-18, -bodyH, 18, 0);
-  bodyGrd.addColorStop(0, lighten(skin.body, 25));
-  bodyGrd.addColorStop(0.5, skin.body);
-  bodyGrd.addColorStop(1, darken(skin.body, 25));
-  ctx.fillStyle = bodyGrd;
-  roundRect(-18, -bodyH - 6, 36, bodyH, 8); ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-6, -bodyH * 0.65, 12, 7);
-
-  ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-17, -bodyH + 4); ctx.lineTo(-28, -bodyH + 4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(17, -bodyH + 4); ctx.lineTo(28, -bodyH + 4); ctx.stroke();
-
-  const headGrd = ctx.createRadialGradient(-6, -bodyH - headR, 2, 0, -bodyH - headR, headR * 1.3);
-  headGrd.addColorStop(0, '#fff6b0'); headGrd.addColorStop(0.6, '#ffe066'); headGrd.addColorStop(1, '#e6c200');
-  ctx.fillStyle = headGrd;
-  ctx.beginPath(); ctx.arc(0, -bodyH - headR * 0.5, headR, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#c9a800'; ctx.lineWidth = 1.5; ctx.stroke();
-
-  const gy = -bodyH - headR * 0.5 - 3;
-  ctx.fillStyle = '#2a2a2a';
-  ctx.beginPath(); ctx.arc(-7, gy, 8, 0, Math.PI * 2); ctx.arc(7, gy, 8, 0, Math.PI * 2); ctx.fill();
-  const lensGrd = ctx.createRadialGradient(-9, gy - 3, 1, -7, gy, 6);
-  lensGrd.addColorStop(0, '#dff3ff'); lensGrd.addColorStop(1, '#7fb8d8');
-  ctx.fillStyle = lensGrd;
-  ctx.beginPath(); ctx.arc(-7, gy, 5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(7, gy, 5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath(); ctx.arc(-9, gy - 2, 1.6, 0, Math.PI*2); ctx.fill();
-  ctx.beginPath(); ctx.arc(5, gy - 2, 1.6, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.arc(-7, gy, 2, 0, Math.PI*2); ctx.fill();
-  ctx.beginPath(); ctx.arc(7, gy, 2, 0, Math.PI*2); ctx.fill();
-  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-15, gy); ctx.lineTo(-20, gy - 1); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(15, gy); ctx.lineTo(20, gy - 1); ctx.stroke();
-
-  // улыбка
-  ctx.strokeStyle = '#7a5a00'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, gy + 9, 6, 0.1 * Math.PI, 0.9 * Math.PI); ctx.stroke();
-}
-
-function drawHat(skin, x, y, headR) {
-  const gy = y - headR * 0.5 - 3;
-  if (skin.hat === 'chef') {
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(x - 14, y - headR * 2 - 4, 28, 12);
-    ctx.beginPath();
-    ctx.arc(x - 7, y - headR * 2 - 6, 9, 0, Math.PI*2);
-    ctx.arc(x + 7, y - headR * 2 - 6, 9, 0, Math.PI*2);
-    ctx.fill();
-  } else if (skin.hat === 'helmet') {
-    ctx.strokeStyle = '#ccc'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y - headR * 0.5, headR + 5, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(150,200,255,0.25)'; ctx.fill();
-  } else if (skin.hat === 'pirate') {
-    ctx.fillStyle = '#111'; ctx.fillRect(x - 9, gy - 4, 18, 7);
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x + 7, gy, 7, 0, Math.PI * 2); ctx.fill();
-  } else if (skin.hat === 'cape') {
-    ctx.fillStyle = '#e63946';
-    ctx.beginPath(); ctx.moveTo(x - 18, y); ctx.lineTo(x - 42, y + 42); ctx.lineTo(x - 13, y + 42); ctx.closePath(); ctx.fill();
-  } else if (skin.hat === 'banana') {
-    ctx.fillStyle = '#f5d000';
-    ctx.beginPath(); ctx.arc(x, y - headR * 0.5, headR + 4, Math.PI, 0); ctx.fill();
-    ctx.strokeStyle = '#d9a800'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y - headR * 0.5, headR + 4, Math.PI, 0); ctx.stroke();
-    ctx.fillStyle = '#5a3a00';
-    ctx.beginPath(); ctx.arc(x, y - headR * 2 - 2, 3, 0, Math.PI*2); ctx.fill();
-  } else if (skin.hat === 'robot') {
-    ctx.strokeStyle = '#aaa'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, y - headR * 2); ctx.lineTo(x, y - headR * 2 - 10); ctx.stroke();
-    ctx.fillStyle = '#ff4444'; ctx.beginPath(); ctx.arc(x, y - headR * 2 - 12, 3, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(x - 10, y + 6, 20, 4);
-  } else if (skin.hat === 'ninja') {
-    ctx.fillStyle = '#111'; ctx.fillRect(x - headR, gy - 2, headR * 2, 12);
-  } else if (skin.hat === 'cowboy') {
-    ctx.fillStyle = '#5a3a1a';
-    ctx.beginPath(); ctx.ellipse(x, y - headR * 2, headR + 10, 6, 0, 0, Math.PI*2); ctx.fill();
-    ctx.fillRect(x - headR * 0.7, y - headR * 2 - 16, headR * 1.4, 16);
-  } else if (skin.hat === 'knight') {
-    ctx.fillStyle = '#8a9ab0';
-    ctx.beginPath(); ctx.arc(x, y - headR * 0.5, headR + 4, Math.PI, 0); ctx.fill();
-  } else if (skin.hat === 'snowman') {
-    ctx.fillStyle = '#e8f0ff';
-    ctx.beginPath(); ctx.arc(x, y - headR * 0.5, headR + 6, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = '#e63946'; ctx.fillRect(x - 2, y - headR * 2 - 4, 4, 10);
-  }
-}
-
-function lighten(hex, amt) {
-  const n = parseInt(hex.slice(1), 16);
-  let r = (n >> 16) + amt, g = ((n >> 8) & 0xff) + amt, b = (n & 0xff) + amt;
-  r = Math.min(255, Math.max(0, r)); g = Math.min(255, Math.max(0, g)); b = Math.min(255, Math.max(0, b));
-  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
-}
-function darken(hex, amt) { return lighten(hex, -amt); }
+requestAnimationFrame(animate);
 
 // ====== СКИНЫ ======
 function showSkins() {
@@ -948,12 +927,16 @@ function showSkins() {
       <div class="avatar">
         <div class="head"></div>
         <div class="goggles"></div>
-        <div class="body" style="background:${s.body}"></div>
+        <div class="body" style="background:#${s.body.toString(16).padStart(6, '0')}"></div>
       </div>
       <div>${s.name}</div>
       <div style="font-size:10px;color:${unlocked ? '#7f7' : '#f77'}">${unlocked ? 'Открыт' : '🔒'}</div>
     `;
-    if (unlocked) card.onclick = () => { state.skin = i; showSkins(); };
+    if (unlocked) card.onclick = () => {
+      state.skin = i;
+      bodyMat.color.setHex(s.body);
+      showSkins();
+    };
     grid.appendChild(card);
   });
   document.getElementById('skinModal').classList.remove('hidden');
@@ -1004,6 +987,7 @@ function openChest() {
       msg.textContent = 'Открыт скин: ' + SKINS[pick].name + '!';
       sub.textContent = 'Он уже доступен в меню «Скины»';
       state.skin = pick;
+      bodyMat.color.setHex(SKINS[pick].body);
       spawnConfetti();
     } else {
       prize.textContent = '🏆';
@@ -1040,13 +1024,6 @@ function spawnConfetti() {
   }
 }
 
-function toast(msg) {
-  const t = document.getElementById('toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
-}
-
 // ====== СТАТИСТИКА ======
 function showStats() {
   document.getElementById('statsModal').classList.remove('hidden');
@@ -1067,7 +1044,7 @@ function renderStatsList(list, sourceLabel) {
   top.forEach((e, i) => {
     const tr = document.createElement('tr');
     if (i === 0) tr.classList.add('top1');
-    if ((e.device_id && e.device_id === DEVICE_ID) || (e.id && e.id === DEVICE_ID) || (e.nickname || e.name || 'Гость') === (state.playerName || 'Гость')) tr.classList.add('me');
+    if ((e.device_id && e.device_id === DEVICE_ID) || (e.nickname || e.name || 'Гость') === (state.playerName || 'Гость')) tr.classList.add('me');
     tr.innerHTML = `
       <td class="rank">${i + 1}</td>
       <td>${escapeHtml(e.nickname || e.name || 'Гость')}</td>
@@ -1095,17 +1072,7 @@ async function loadGlobalStats() {
   }
 }
 
-// ====== ЗАПУСК ======
-let lastTime = 0;
-function loop(ts) {
-  const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
-  lastTime = ts;
-  update(dt);
-  render();
-  requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-
+// ====== СТАРТ ======
 document.getElementById('playerName').textContent = state.playerName || 'Гость';
 updateHUD();
 showStartScreen();
