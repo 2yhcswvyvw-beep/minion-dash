@@ -219,7 +219,7 @@ function saveLocalStat(entry) {
 let state = {
   running: false, over: false,
   score: 0, bananas: 0, golden: 0, lives: 3,
-  speed: 4, baseSpeed: 4, distance: 0,
+  speed: 6, baseSpeed: 6, distance: 0,
   playerLane: 1,
   playerX: 0,
   playerY: 0, vy: 0,
@@ -265,8 +265,7 @@ function resize() { W = canvas.width = window.innerWidth; H = canvas.height = wi
 window.addEventListener('resize', resize); resize();
 
 const LANES = 3;
-// Узкие полосы: центры ближе друг к другу
-const laneX = () => [W * 0.36, W * 0.5, W * 0.64];
+const laneX = () => [W * 0.30, W * 0.5, W * 0.70];
 
 let touchStart = null;
 window.addEventListener('keydown', e => {
@@ -299,7 +298,7 @@ function moveLane(dir) {
 }
 function doJump() {
   if (state.jumping || state.sliding || state.joyTimer > 0) return;
-  state.jumping = true; state.vy = -11;
+  state.jumping = true; state.vy = -14;
 }
 function doSlide() {
   if (state.sliding || state.jumping || state.joyTimer > 0) return;
@@ -312,7 +311,7 @@ function showStartScreen() {
   const hasName = !!state.playerName;
   ov.innerHTML = `
     <div class="game-title">MINION DASH</div>
-    <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по лаборатории.</p>
+    <p>Миньон пролил кофе на пульт Грю! Тот в ярости кричит: «Стой! Вернись!» — и Миньон убегает по лаборатории, собирая бананы.</p>
     ${hasName ? `
       <p style="color:#ffd93d; font-weight:800;">Игрок: ${escapeHtml(state.playerName)}</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
@@ -347,7 +346,7 @@ function submitName() {
 function startGame() {
   state.running = true; state.over = false;
   state.score = 0; state.bananas = 0; state.golden = 0; state.lives = 3;
-  state.speed = 4; state.baseSpeed = 4; state.distance = 0;
+  state.speed = 6; state.baseSpeed = 6; state.distance = 0;
   state.playerLane = 1;
   state.playerX = laneX()[1];
   state.playerY = 0; state.vy = 0; state.jumping = false;
@@ -387,7 +386,7 @@ function update(dt) {
   state.playerX += (targetX - state.playerX) * Math.min(1, dt * 12);
 
   if (state.jumping) {
-    state.vy += 30 * dt;
+    state.vy += 40 * dt;
     state.playerY += state.vy;
     if (state.playerY >= 0) { state.playerY = 0; state.vy = 0; state.jumping = false; }
   }
@@ -423,9 +422,9 @@ function update(dt) {
     const pTop = py - (state.sliding ? 22 : 60);
     const pBottom = py + 6;
 
-    // Проверяем по центру полосы
     const ox = laneX()[o.lane];
 
+    // Сбор бананов
     if (o.type === 'banana' || o.type === 'golden') {
       if (Math.abs(ox - px) < 42 && o.y > pTop - 20 && o.y < pBottom + 20) {
         if (o.type === 'banana') { state.bananas++; state.score += 10; }
@@ -438,19 +437,25 @@ function update(dt) {
     } else if (o.type === 'obstacle') {
       if (o.passed) continue;
       if (o.y > H - 140 + 40) { o.passed = true; continue; }
-      if (state.invuln <= 0 && Math.abs(ox - px) < 40) {
+      // Столкновение: только если по X совпадает с полосой И по Y на уровне игрока
+      if (state.invuln <= 0 && Math.abs(ox - px) < 38) {
+        const hitY = o.y;
         if (o.kind === 'low') {
-          if (pBottom > py - 50 && pTop < py + 6) hit();
+          // ящик: нужно перепрыгнуть (высота 50)
+          if (hitY > pTop && hitY < pBottom && state.playerY > -10) hit();
         } else if (o.kind === 'high') {
-          if (!state.sliding && pTop < py - 30) hit();
+          // труба: нужно подкатиться
+          if (!state.sliding && hitY > pTop && hitY < pBottom) hit();
         } else if (o.kind === 'peel') {
-          if (pBottom > py - 10 && pTop < py + 6) {
+          // шкурка: замедление
+          if (hitY > pBottom - 20 && hitY < pBottom + 20) {
             state.slowTimer = 1.4;
             o.passed = true;
             burst(ox, py, '#ffe066');
           }
         } else {
-          if (pBottom > py - 50 && pTop < py + 6) hit();
+          // робот: сменить полосу
+          if (hitY > pTop && hitY < pBottom) hit();
         }
       }
     }
@@ -481,7 +486,7 @@ function hit() {
   state.lives--;
   state.invuln = 2.5;
   state.hitFlash = 0.3;
-  state.baseSpeed = Math.max(4, state.baseSpeed - 0.8);
+  state.baseSpeed = Math.max(5, state.baseSpeed - 0.8);
   updateHUD();
   if (state.lives <= 0) gameOver();
 }
@@ -661,23 +666,18 @@ function drawBanana(x, y, size, color, dark, glow) {
 
 function drawObstacle(o, x, y) {
   if (o.kind === 'low') {
-    // Детализированный ящик: доски, гвозди, бананы внутри
     ctx.fillStyle = '#8b5a2b';
     roundRect(x - 26, y - 50, 52, 50, 6); ctx.fill();
     ctx.fillStyle = '#a0703a';
     ctx.fillRect(x - 26, y - 50, 52, 8);
     ctx.strokeStyle = '#6b4420'; ctx.lineWidth = 2;
-    // горизонтальные доски
     for (let i = 0; i < 3; i++) {
       ctx.beginPath(); ctx.moveTo(x - 26, y - 38 + i * 14); ctx.lineTo(x + 26, y - 38 + i * 14); ctx.stroke();
     }
-    // вертикальная планка
     ctx.beginPath(); ctx.moveTo(x, y - 50); ctx.lineTo(x, y); ctx.stroke();
-    // гвозди
     ctx.fillStyle = '#444';
     ctx.beginPath(); ctx.arc(x - 22, y - 46, 2, 0, Math.PI*2); ctx.fill();
     ctx.beginPath(); ctx.arc(x + 22, y - 46, 2, 0, Math.PI*2); ctx.fill();
-    // бананы сверху
     drawBanana(x - 10, y - 30, 8, '#ffe066', '#d9a800');
     drawBanana(x + 10, y - 30, 8, '#ffe066', '#d9a800');
     ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x - 26, y - 50, 52, 3);
@@ -1009,7 +1009,6 @@ function renderStatsList(list, sourceLabel) {
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-
 async function loadGlobalStats() {
   const status = document.getElementById('statsStatus');
   status.textContent = 'Загрузка общей таблицы...';
